@@ -1,0 +1,6 @@
+Use your image generation tool to create exactly ONE image, then copy the generated file into the current directory as walk.png. Do not do anything else.
+
+The dog: THIS exact dog from the attached reference images (DoRe, a ginger-and-white Cavalier King Charles spaniel): ginger/red wavy curly long ears, wide white blaze on the forehead, white muzzle, fluffy white chest, ginger saddle patches on back and flanks, white feathered plumed tail, small green-and-red harness on the chest. Photorealistic, like a real photo, faithful coat markings, identical dog in every frame.
+Background: completely flat, uniform, solid pure magenta (#FF00FF) everywhere around the dog(s), no gradient, no floor, no ground line, no shadow, no props, no text, no borders or grid lines. Soft even studio lighting.
+
+Content: a sprite sheet of a relaxed walking cycle, 6 frames arranged in a grid of 3 columns x 2 rows, read left-to-right then top-to-bottom. Every frame is a full-body side profile of the dog facing RIGHT (nose pointing to the right edge), calm happy face, tail raised and slightly wagging. The six frames show successive leg positions of one walking stride. The dog is the same size in every cell, fully inside its cell including ears, paws and tail, with wide empty magenta gaps between the frames so no two frames touch. Landscape image 1536x1024.

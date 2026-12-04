@@ -1,0 +1,11 @@
+# Derleme çıktıları
+build/
+dist/
+*.dmg
+
+# Eski denemeler
+old/
+
+# macOS / araçlar
+.DS_Store
+.claude/

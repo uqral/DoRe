@@ -1,0 +1,33 @@
+DoRe 🐾 — kurulum
+
+Gereken: macOS 14 (Sonoma) veya daha yenisi. Apple Silicon (M1/M2/M3/M4…) ve Intel Mac'lerde çalışır.
+
+1) DoRe simgesini yanındaki "Uygulamalar" klasörünün üstüne sürükleyip bırakın.
+
+2) Uygulamalar klasöründen DoRe'yi açın.
+   DoRe, Apple'a kayıtlı bir geliştirici imzası taşımadığı için macOS ilk açılışta onu engeller.
+   Bunu bir kez onaylamanız yeterli:
+
+   macOS 15 (Sequoia) ve sonrası:
+     • "DoRe açılamadı" uyarısında "Bitti"ye basın.
+     • Sistem Ayarları → Gizlilik ve Güvenlik'i açın, en alta inin.
+     • "DoRe engellendi…" satırındaki "Yine de Aç" düğmesine basın, parolanızı girin.
+     • DoRe'yi yeniden açın ve çıkan soruda "Yine de Aç"ı seçin.
+
+   macOS 14 (Sonoma):
+     • Uygulamalar klasöründe DoRe'ye sağ tıklayın (ya da Control + tıklayın) → "Aç" → "Aç".
+
+   Terminal'i biliyorsanız bunun yerine şu tek satır da işe yarar:
+     xattr -dr com.apple.quarantine /Applications/DoRe.app
+
+3) DoRe menü çubuğunda (ekranın sağ üstü) pati simgesi olarak çalışır, Dock'ta görünmez.
+   Menüden:
+     • Kilit ekranında köpek — aç/kapat
+     • Önizle (masaüstünde) — sahneyi kilitlemeden masaüstünde gösterir
+     • Oturum açılışında başlat — Mac her açıldığında DoRe kendiliğinden başlasın
+     • Çıkış
+
+Ekranı kilitleyin (Control + Command + Q): ekranın altında karlı kulübesiyle DoRe belirir. Topu fareyle tutup
+fırlatabilir, köpeği okşayabilirsiniz. Kilit açılınca her şey kapanır; DoRe beklerken işlemci harcamaz.
+
+Kaldırmak için: menüden Çıkış, ardından Uygulamalar klasöründeki DoRe'yi Çöp Sepeti'ne atın.

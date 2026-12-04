@@ -1,0 +1,4 @@
+Use your image generation tool to create exactly ONE image, then copy the generated file into the current directory as kennel.png. Do not do anything else.
+
+Content: a photorealistic wooden dog kennel seen straight from the front (orthographic-like, symmetric), warm reddish-brown horizontal wooden planks, dark slate grey pitched roof covered with a thick layer of fresh white snow, small snow piles at the base corners. A single arched doorway exactly centered at the bottom of the front wall; the inside of the doorway is very dark (almost black) with a hint of a red cushion on the floor. Above the doorway a small cream-colored wooden name plate with the text "DoRe" carved/painted in dark brown. The whole kennel in frame with margin, centered.
+Background: completely flat, uniform, solid pure magenta (#FF00FF) everywhere around the kennel, no gradient, no ground, no shadow, no other objects. Soft even lighting. Square image 1024x1024.
