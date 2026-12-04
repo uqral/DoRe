@@ -13,7 +13,7 @@ export CLANG_MODULE_CACHE_PATH="$TMP/modcache"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-SOURCES=(Common.swift Sim.swift Dog.swift DogArt.swift RealArt.swift Kennel.swift Ball.swift Metal.swift Overlay.swift App.swift Demo.swift main.swift)
+SOURCES=(Common.swift Sim.swift Dog.swift DogArt.swift RealArt.swift Kennel.swift Toy.swift Bowl.swift Climb.swift Agility.swift Hiding.swift SingleInstance.swift Updater.swift Metal.swift Overlay.swift App.swift Demo.swift main.swift)
 BINS=()
 for arch in $ARCHS; do
     echo "→ derleniyor ($arch)"
@@ -36,5 +36,15 @@ iconutil -c icns "$TMP/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns
     || echo "  (simge oluşturulamadı, uygulama simgesiz devam ediyor)"
 
 cp Info.plist "$APP/Contents/Info.plist"
+# güncelleme: adres (Yayin/guncelleme-adresi.txt) ve açık anahtar (Yayin/acik-anahtar.txt) uygulamaya gömülür.
+# Adres boşsa uygulama güncelleme denetlemez. DORE_UPDATE_URL ile (test için) geçici olarak başka adres verilebilir.
+UPDATE_URL="${DORE_UPDATE_URL:-$(tr -d "[:space:]" 2>/dev/null < Yayin/guncelleme-adresi.txt || true)}"
+if [ -n "$UPDATE_URL" ] && [ -s Yayin/acik-anahtar.txt ]; then
+    /usr/libexec/PlistBuddy -c "Add :DOREUpdateURL string $UPDATE_URL" "$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Add :DOREUpdateKey string $(tr -d "[:space:]" < Yayin/acik-anahtar.txt)" "$APP/Contents/Info.plist"
+    echo "→ güncelleme adresi: $UPDATE_URL"
+else
+    echo "  (güncelleme adresi yok: uygulama güncelleme denetlemeyecek)"
+fi
 codesign --force --sign - "$APP" >/dev/null
 echo "✓ hazır: $APP"

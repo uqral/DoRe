@@ -334,6 +334,52 @@ func single(_ file: String, px: Int, margin: CGFloat) -> CGImage {
     return ctx.makeImage()!
 }
 
+/// Tek nesneli resmi (oyuncak) sıkı kırpar, en boyunu koruyarak `lengthPt` genişliğe, pt başına `TPX` piksele ölçekler.
+/// Uygulama boyutu piksel / TPX olarak okur.
+let TPX: CGFloat = 3
+func object(_ file: String, lengthPt: CGFloat) -> CGImage {
+    var im = load("\(srcDir)/\(file)")
+    key(&im)
+    let (owner, blobs) = split(im) { x, y in im.a(x, y) > 128 }
+    let i = blobs.indices.max { blobs[$0].area < blobs[$1].area }!
+    return fit(extract(im, owner, i, blobs[i]), widthPt: lengthPt)
+}
+
+func fit(_ part: Img, widthPt: CGFloat) -> CGImage {
+    let a = anchor(part)
+    let s = widthPt * TPX / CGFloat(a.right - a.left + 1)
+    let w = Int((CGFloat(a.right - a.left + 1) * s).rounded(.up)) + 2, h = Int((CGFloat(a.bottom - a.top + 1) * s).rounded(.up)) + 2
+    let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.interpolationQuality = .high
+    ctx.draw(cgImage(part), in: CGRect(x: 1 - CGFloat(a.left) * s, y: 1 - CGFloat(part.h - 1 - a.bottom) * s,
+                                       width: CGFloat(part.w) * s, height: CGFloat(part.h) * s))
+    return ctx.makeImage()!
+}
+
+/// İki nesneli resim (boş ve dolu mama kabı): soldaki ve sağdaki aynı ölçekle, alt kenarları hizalı kırpılır.
+func pair(_ file: String, widthPt: CGFloat) -> (CGImage, CGImage) {
+    var im = load("\(srcDir)/\(file)")
+    key(&im)
+    let (owner, blobs) = split(im) { x, y in im.a(x, y) > 128 }
+    let two = blobs.indices.sorted { blobs[$0].area > blobs[$1].area }.prefix(2).sorted { blobs[$0].cx < blobs[$1].cx }
+    let parts = two.map { extract(im, owner, $0, blobs[$0]) }
+    let an = parts.map(anchor)
+    let wMax = an.map { $0.right - $0.left + 1 }.max()!, hMax = an.map { $0.bottom - $0.top + 1 }.max()!
+    let s = widthPt * TPX / CGFloat(wMax)
+    let w = Int((CGFloat(wMax) * s).rounded(.up)) + 2, h = Int((CGFloat(hMax) * s).rounded(.up)) + 2
+    func place(_ part: Img, _ a: (cx: Double, bottom: Int, top: Int, left: Int, right: Int)) -> CGImage {
+        let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctx.interpolationQuality = .high
+        let ox = (CGFloat(w) - CGFloat(a.right - a.left + 1) * s) / 2 - CGFloat(a.left) * s
+        ctx.draw(cgImage(part), in: CGRect(x: ox, y: 1 - CGFloat(part.h - 1 - a.bottom) * s,
+                                           width: CGFloat(part.w) * s, height: CGFloat(part.h) * s))
+        return ctx.makeImage()!
+    }
+    return (place(parts[0], an[0]), place(parts[1], an[1]))
+}
+
 // MARK: Çalıştır
 
 try? FileManager.default.createDirectory(atPath: outDir, withIntermediateDirectories: true)
@@ -353,6 +399,8 @@ add("bow", frames("bow.png", count: 2, mass: side, facing: .side, head: 0.25...0
 add("dig", frames("dig.png", count: 2, mass: side, facing: .side, head: 0.3...0.95))
 add("lie", frames("lie.png", count: 1, mass: side * 0.92, facing: .side, head: 0.3...1.0, breathe: true))
 add("front", frames("front.png", count: 4, mass: side * 0.98, facing: .front))
+add("eat", frames("eat.png", count: 2, mass: side, facing: .side, head: 0.3...1.0))
+add("chew", frames("chew.png", count: 2, mass: side * 0.97, facing: .side, head: 0.0...0.7))
 
 let cw = Int(canvasPt.width * CPX), ch = Int(canvasPt.height * CPX)
 let actx = CGContext(data: nil, width: cw * all.count, height: ch, bitsPerComponent: 8, bytesPerRow: 0, space: cs,
@@ -369,6 +417,16 @@ print("  boyut \(kn.size), kapı yarı genişliği \(kn.doorHalf), kapı üstü 
 print("→ top ve simge")
 save(single("ball.png", px: 68, margin: 0.03), "\(outDir)/ball.png")
 save(single("sit.png", px: 1024, margin: 0.02), "\(outDir)/dore_icon.png")
+
+print("→ oyuncaklar ve mama kabı (\(Int(TPX)) px/pt)")
+for (file, length) in [("rope", 56), ("frisbee", 40), ("bone", 40)] as [(String, CGFloat)] {
+    if FileManager.default.fileExists(atPath: "\(srcDir)/\(file).png") { save(object("\(file).png", lengthPt: length), "\(outDir)/\(file).png") }
+}
+if FileManager.default.fileExists(atPath: "\(srcDir)/bowl.png") {
+    let (empty, full) = pair("bowl.png", widthPt: 52)
+    save(empty, "\(outDir)/bowl_empty.png")
+    save(full, "\(outDir)/bowl_full.png")
+}
 
 func r1(_ v: CGFloat) -> Double { (Double(v) * 10).rounded() / 10 }
 let json: [String: Any] = [

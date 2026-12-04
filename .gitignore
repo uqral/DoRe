@@ -1,3 +1,6 @@
+# gizli imza anahtarı: ASLA yüklenmez (bkz. README → Güncelleme gönderme)
+Yayin/gizli/
+
 # Derleme çıktıları
 build/
 dist/
@@ -9,3 +12,6 @@ old/
 # macOS / araçlar
 .DS_Store
 .claude/
+
+# Codex görsel üretim kayıtları (yerel yollar içerir)
+Art/src/log_*.txt

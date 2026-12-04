@@ -17,6 +17,9 @@ final class DogArt {
     let rects: [CGRect]
     let mouth: [CGPoint]          // her karede ağzın yeri (tuval koordinatı, y yukarı)
     let run: [Int], walk: [Int], bow: [Int], dig: [Int], lie: [Int]
+    let eat: [Int]                  // mama kabından yer (başı aşağıda)
+    let chew: [Int]                 // yatıp kemiği kemirir
+    let chewHasBone: Bool           // kemirme karelerinde kemik resmin içinde: kemik katmanı gizlenir
     let jump: Int
     let frontMap: [Int]             // (göz kapalı, dil, baş eğik, kuyruk) birleşimlerinin 16'sı → kare
     let realistic: Bool
@@ -36,6 +39,10 @@ final class DogArt {
             mouth = r.info.mouth.map { CGPoint(x: $0[0], y: $0[1]) }
             run = r.group("run"); walk = r.group("walk"); bow = r.group("bow"); dig = r.group("dig"); lie = r.group("lie")
             jump = r.group("jump").first ?? run[0]
+            let e = r.group("eat"), c = r.group("chew")
+            eat = e.isEmpty ? dig : e
+            chew = c.isEmpty ? lie : c
+            chewHasBone = !c.isEmpty
             // ön kareler: 0 gülümsüyor (dil dışarıda), 1 gözleri kapalı keyifli, 2 ağzı kapalı, 3 başı eğik
             let fr = r.group("front")
             frontMap = (0..<16).map { i in
@@ -55,6 +62,9 @@ final class DogArt {
         bow = (0..<2).map { add(DogArt.side(DogArt.pose(.bow($0)))) }
         dig = (0..<2).map { add(DogArt.side(DogArt.pose(.dig($0)))) }
         lie = (0..<2).map { add(DogArt.side(DogArt.pose(.lie($0)))) }
+        eat = dig
+        chew = lie
+        chewHasBone = false
         var base = -1
         for i in 0..<16 {
             let k = add(DogArt.front(blink: i & 8 != 0, tongue: i & 4 != 0, tilt: i & 2 != 0, wag: i & 1))

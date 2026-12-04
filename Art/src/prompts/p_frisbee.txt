@@ -1,0 +1,4 @@
+Use your image generation tool to create exactly ONE image, then copy the generated file into the current directory as frisbee.png. Do not do anything else.
+
+Content: a single photorealistic bright orange soft plastic dog frisbee flying disc, seen from a low three-quarter angle slightly above so it appears as a flattened ellipse showing a little of its top surface and its rounded rim, centered, filling about 80% of the image width. Landscape image 1536x1024.
+Background: completely flat, uniform, solid pure magenta (#FF00FF) everywhere around it, no gradient, no floor, no shadow, no other objects, no text. Soft even lighting.

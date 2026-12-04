@@ -1,0 +1,4 @@
+Use your image generation tool to create exactly ONE image, then copy the generated file into the current directory as rope.png. Do not do anything else.
+
+Content: a single photorealistic dog rope tug toy: a short thick braided cotton rope with red, cream and green stripes, a big tight knot at each end and short frayed tassels past the knots, lying straight and horizontal, seen from the side and slightly above, centered, filling about 80% of the image width. Landscape image 1536x1024.
+Background: completely flat, uniform, solid pure magenta (#FF00FF) everywhere around it, no gradient, no floor, no shadow, no other objects, no text. Soft even lighting.

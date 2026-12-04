@@ -1,11 +1,18 @@
-// DoRe — Cavalier King Charles köpeği (Blenheim): ekranın rastgele yerlerinden çıkar, pencerelerin
-// üstünde ve ekranın altında koşar, kameraya bakıp gülümser, oyun daveti yapar, kar kazar, top getirir.
+// DoRe — Cavalier King Charles köpeği: kulübesinden çıkar, ekranın altında ve (önizlemede) pencerelerin üstünde
+// koşar, pencereden pencereye zıplar, kameraya bakıp gülümser, oyun daveti yapar, oyuncaklarını getirir ve onlarla
+// oynar, mama kabından yer, kulübesine dönüp uyur.
 
 import AppKit
 
 enum Surface: Equatable { case window(CGWindowID), floor(Int) }
 
-enum DogAct { case run, walk, sit, bow, dig, hop, spin, fetch, carry, leave, home, enter, inside, peek, lie, play }
+enum DogAct {
+    case run, walk, sit, bow, dig, hop, spin, fetch, carry, leave, home, enter, inside, peek, lie, play
+    case toBowl, eat            // mama kabına koşar, yer
+    case shake, chew            // halatı/frizbiyi ağzında sallar · kemiği yatıp kemirir
+    case climb, descend         // pencereye sıçrar · pencereden (ya da başka ekrandan) kulübenin zeminine iner
+    case agility                // parkuru koşar: engel, slalom, tünel, tahterevalli (Agility.swift)
+}
 
 /// Ekranın alt kenarı boyunca uzanan "zemin" (Quartz, y = zeminin çizgisi).
 struct Floor { var minX: CGFloat; var maxX: CGFloat; var y: CGFloat }
@@ -20,7 +27,7 @@ struct Ground {
 
 final class Dog {
     var surface: Surface?                    // nil: havada
-    var home: CGWindowID = 0                 // arkasında kalınan pencere (gizleme maskesi için)
+    var home: CGWindowID = 0                 // üstünde durduğu / arkasından çıktığı pencere (gizleme maskesi için)
     var x: CGFloat, y: CGFloat               // ayakların değdiği nokta (Quartz global)
     var relX: CGFloat = 0                    // yüzeyin soluna göre konum
     var vx: CGFloat = 0, vy: CGFloat = 0
@@ -42,7 +49,6 @@ final class Dog {
     var burst = false                        // karın içinden çıkarken kar fışkırttı mı
     var frame = 0
     var faceCam = false                      // kameraya bakıyor (ayna çevrilmez)
-    var hasBall = false
     var greet = false                        // indiğinde önce oturup kameraya gülümsesin
     var blinkIn: CGFloat = rnd(0.8, 2.2), blinkLeft: CGFloat = 0
     var tongue = true, tilt = false
@@ -52,6 +58,21 @@ final class Dog {
     var zIn: CGFloat = 0
     var petLeft: CGFloat = 0                 // seviliyor: gözler mutlulukla kapalı, dil dışarıda
     var heartAcc: CGFloat = 0
+
+    var toy: Toy?                            // ağzındaki oyuncak
+    var toyFromUser = false                  // kullanıcı atmıştı: getirip önüne bırakır
+    var focus: Toy?                          // peşinde olduğu / oynadığı oyuncak
+    var pending: DogAct?                     // bir yere atlayıp inince yapacağı iş
+    var toFloor: Int?                        // .descend: inilecek zemin
+    var descendRight = false                 // .descend: hangi kenardan iner
+    var jumpTo: (Surface, CGFloat)?          // .climb: atlanacak pencere ve pencereye göre konum
+    var crouch = false                       // .climb: sıçramadan önce çömeliyor
+    var ignoreWin: CGWindowID = 0            // az önce atladığı pencereye geri konmasın
+    var bowl: Bowl?                          // gittiği mama kabı (her ekranda bir tane var)
+    var agility: AgilityRun?                 // .agility: parkurdaki koşusu
+    var lift: CGFloat = 0                    // tahterevallinin üstünde zeminden yüksekliği
+    var depth: CGFloat = 0                   // slalomda: +1 direklerin arkasında, -1 önünde
+    var hasBall: Bool { toy != nil }
     init(x: CGFloat, y: CGFloat, dir: CGFloat) { self.x = x; self.y = y; self.dir = dir }
 }
 
@@ -87,8 +108,8 @@ extension Snow {
                     allow: (Win) -> Bool = { _ in true }) -> (Surface, CGFloat)? {
         for i in wins.indices {
             let w = wins[i]
-            guard w.target, x >= w.frame.minX + 8, x < w.frame.maxX - 8, allow(w), let cap = caps[w.id] else { continue }
-            let s = w.frame.minY - capHeight(cap, at: x - w.frame.minX) * sink
+            guard w.target, x >= w.frame.minX + 8, x < w.frame.maxX - 8, allow(w) else { continue }
+            let s = w.frame.minY - (caps[w.id].map { capHeight($0, at: x - w.frame.minX) * sink } ?? 0)
             guard prevY <= s + 2, y >= s else { continue }
             if covered(CGPoint(x: x, y: s - 2), before: i) { continue }
             return (.window(w.id), s)
@@ -99,7 +120,7 @@ extension Snow {
         return nil
     }
 
-    // MARK: Geliş
+    // MARK: Geliş (eski masaüstü kar efektinden; kulübe yokken)
 
     /// Köpeği ekranın rastgele bir yerinden getirir. Girişler:
     /// 0 pencerenin arkasından karı yararak fırlar · 1 yandan pencereye zıplar · 2 yukarıdan pencereye düşer ·
@@ -209,10 +230,22 @@ extension Snow {
 
     // MARK: Davranış seçimi
 
-    func setAct(_ d: Dog, _ a: DogAct) {
+    func setAct(_ d: Dog, _ wanted: DogAct) {
+        var a = wanted
+        // kulübeye ya da mama kabına gidecekse önce pencereden iner; kap başka ekrandaysa o ekrana geçer
+        if a == .toBowl, d.bowl == nil { d.bowl = bowlFor(d) }
+        if a != .agility { d.agility = nil }
+        if a == .home || a == .toBowl, hasKennel {
+            var away = false
+            var dest: Int?
+            if case .window? = d.surface { away = true }
+            if a == .toBowl, let b = d.bowl, case .floor(let i)? = d.surface, i != b.floor { away = true; dest = b.floor }
+            if away { d.pending = a; d.toFloor = dest; a = .descend }
+        }
         d.act = a
         d.actT = 0
         d.faceCam = false
+        d.crouch = false
         let g = d.surface.flatMap { ground($0) }
         let w = g?.w ?? 600
         func far() -> CGFloat {
@@ -252,7 +285,7 @@ extension Snow {
             d.speed = 330; d.actDur = 30
             d.target = d.relX < w / 2 ? -80 : w + 80
         case .home:
-            d.target = (kennel?.x ?? 0) - (g?.x0 ?? 0)
+            d.target = (kennel(for: d)?.x ?? 0) - (g?.x0 ?? 0)
             d.speed = Bool.random() ? rnd(80, 95) : rnd(240, 300); d.actDur = 25
         case .enter:
             d.actDur = 0.55; d.inKennel = true
@@ -261,30 +294,73 @@ extension Snow {
         case .peek:
             d.actDur = rnd(1.8, 3.0); d.faceCam = true; d.inKennel = true
             d.tilt = Double.random(in: 0...1) < 0.5; d.tongue = true
-            if let k = kennel, let g { d.relX = k.x - g.x0 }
+            if let k = kennel(for: d), let g { d.relX = k.x - g.x0 }
         case .lie:
             d.actDur = rnd(9, 20); d.zIn = 1
         case .play:
             d.actDur = 14; d.speed = rnd(300, 380); d.playLeft = Int.random(in: 2...4)
+            d.focus = playableToys(for: d).randomElement()
+        case .toBowl:
+            d.speed = rnd(270, 340); d.actDur = 20
+        case .eat:
+            d.actDur = 60; d.tongue = false
+        case .chew:
+            d.actDur = rnd(8, 15); d.zIn = 1
+        case .shake:
+            d.actDur = d.toy?.kind == .frisbee ? rnd(0.3, 0.5) : rnd(1.1, 2.0)
+        case .climb:
+            if !startClimb(d) { setAct(d, .run); return }
+        case .descend:
+            if !startDescend(d) { d.pending = nil; setAct(d, .sit); return }
+        case .agility:
+            if !startAgility(d) { setAct(d, .run); return }
+            d.actDur = 60
+        }
+    }
+
+    /// Kendi kendine oynarken oyuncağı ağzına alınca ne yapar.
+    func afterPick(_ d: Dog, _ t: Toy) -> DogAct {
+        switch t.kind {
+        case .rope: return .shake
+        case .bone: return .chew
+        case .frisbee: return d.playLeft > 0 ? .shake : .sit
+        case .ball: return .sit
         }
     }
 
     func nextAct(_ d: Dog) {
-        if d.hasBall { setAct(d, .carry); return }
-        if let b = ball, b.fresh, b.free { setAct(d, .fetch); return }
+        if let p = d.pending, d.surface != nil { d.pending = nil; setAct(d, p); return }
+        d.bowl = nil
+        if let t = d.toy { setAct(d, d.toyFromUser ? .carry : afterPick(d, t)); return }
+        if let t = freshToy { d.focus = t; setAct(d, .fetch); return }
+        if let b = fedBowl(for: d) { d.bowl = b; setAct(d, .toBowl); return }
         if d.greet { d.greet = false; setAct(d, .sit); return }
-        if d.age > d.life { setAct(d, kennel != nil ? .home : .leave); return }
+        if d.age > d.life { setAct(d, hasKennel ? .home : .leave); return }
         var opts: [(DogAct, CGFloat)] = [(.run, 26), (.walk, 14), (.sit, 20), (.bow, 9), (.hop, 7), (.spin, 6)]
-        if kennel != nil {
+        if hasKennel {
             opts.append((.lie, 7))
-            if let b = ball, b.free, b.surface == d.surface || b.surface == nil { opts.append((.play, 22)) }
+            if course(for: d) != nil { opts.append((.agility, 16)) }
+            if !playableToys(for: d).isEmpty { opts.append((.play, 24)) }
+            if let b = bowlFor(d), time - b.emptiedAt > 150, time - b.beggedAt > 120 { opts.append((.toBowl, 5)) }
+            // birden çok ekran varsa ara sıra öbür ekrana (oradaki kulübesine, oyuncaklarına) geçer
+            if floors.count > 1, case .floor? = d.surface { opts.append((.descend, 7)) }
+        }
+        if !lockMode && wins.contains(where: { $0.target }) {
+            if case .window? = d.surface { opts += [(.climb, 12), (.descend, 9)] } else { opts.append((.climb, 18)) }
         }
         if let s = d.surface, let g = ground(s), let cap = g.cap, capHeight(cap, at: d.relX + d.dir * 12) > 6 {
             opts.append((.dig, 18))
         }
         if d.act == .sit { opts.removeAll { $0.0 == .sit } }
         var r = rnd(0, opts.reduce(0) { $0 + $1.1 })
-        for o in opts { if r <= o.1 { setAct(d, o.0); return }; r -= o.1 }
+        for o in opts {
+            if r <= o.1 {
+                if o.0 == .descend, case .floor(let i)? = d.surface { d.toFloor = pickFloor(from: i) }
+                setAct(d, o.0)
+                return
+            }
+            r -= o.1
+        }
         setAct(d, .run)
     }
 
@@ -292,8 +368,12 @@ extension Snow {
 
     func updateDog(_ dt: CGFloat) {
         guard let d = dog else {
-            if kennel != nil {
-                if time >= nextDog { spawnHomeDog(sleeping: true) }
+            if hasKennel {
+                if time >= nextDog {
+                    // öbür ekrana geçiyorsa oradaki kulübesinden başını çıkarır; düştüyse son ekranındaki kulübede uyur
+                    if let k = travelFloor { travelFloor = nil; spawnHomeDog(sleeping: false, floor: k) }
+                    else { spawnHomeDog(sleeping: true, floor: lastDogFloor) }
+                }
                 return
             }
             if autoDog && time >= nextDog {
@@ -306,15 +386,16 @@ extension Snow {
         if d.fading {
             d.alpha -= dt * 2.5
             if d.alpha <= 0 {
-                if d.hasBall, let b = ball { b.inMouth = false; b.fading = true }
+                dropToy(d)
                 dog = nil
-                if kennel != nil { nextDog = time + 4 }
+                if hasKennel { nextDog = time + (travelFloor != nil ? 0.9 : 4) }
                 return
             }
         } else if d.alpha < 1 && d.act != .enter && d.act != .inside {
             d.alpha = min(1, d.alpha + dt * 7)
         }
         if d.surface != nil { grounded(d, dt) } else { airborne(d, dt) }
+        if case .floor(let i)? = d.surface { lastDogFloor = i }
 
         if d.petLeft > 0 { d.petLeft -= dt }
         // göz kırpma
@@ -325,20 +406,42 @@ extension Snow {
         d.frame = frameFor(d)
     }
 
+    /// Ağzın gövdeye göre ne kadar önde olduğu (pt): oyuncağı ağzıyla almak için o kadar gerisinde durur.
+    static let mouthReach: CGFloat = {
+        let A = DogArt.shared
+        let m = A.mouth[clamp(A.walk.first ?? 0, 0, A.mouth.count - 1)]
+        return max(10, (m.x - DogArt.canvas.width / 2) * DogArt.scale * 0.92)
+    }()
+
+    /// Bir şeye ağzıyla uzanacak şekilde yaklaşır. Dönen: bu karedeki hız ve vardı mı.
+    func approach(_ d: Dog, _ g: Ground, x: CGFloat, _ dt: CGFloat) -> (CGFloat, Bool) {
+        let side: CGFloat = x == d.x ? d.dir : sgn(x - d.x)
+        let stand = clamp(x - side * Snow.mouthReach - g.x0, 10, max(11, g.w - 10))
+        let dx = stand - d.relX
+        if abs(dx) < 6 { d.dir = side; return (0, true) }
+        d.dir = sgn(dx)
+        return (d.dir * min(d.speed, abs(dx) / dt), false)
+    }
+
     func grounded(_ d: Dog, _ dt: CGFloat) {
         guard let s = d.surface, let g = ground(s) else {
-            d.surface = nil; d.leaving = true; d.vx = d.dir * d.speed * 0.5; d.vy = -150
+            // altındaki pencere kapandı ya da küçüldü: düşer
+            d.surface = nil; d.leaving = !hasKennel; d.air = 0; d.home = 0
+            d.vx = d.dir * d.speed * 0.3; d.vy = -150
             return
         }
-        if let cap = g.cap, cap.agitation > 8000 || abs(cap.slideV) > 250 {     // pencere sallanınca ürküp atlar
-            dropBall(d)
-            d.surface = nil; d.leaving = true; d.air = 0
+        if let cap = g.cap, cap.agitation > 8000 || abs(cap.slideV) > 250 || hypot(cap.velocity.dx, cap.velocity.dy) > 2600 {
+            // pencere sert sallanınca ürküp atlar
+            dropToy(d)
+            d.surface = nil; d.leaving = !hasKennel; d.air = 0; d.home = 0
+            if case .window(let id) = s { d.ignoreWin = id }
             d.vx = d.dir * 260 + cap.velocity.dx * 0.6
             d.vy = -520 + min(0, cap.velocity.dy) * 0.5
             return
         }
-        // top atıldıysa her şeyi bırakıp peşinden koşar
-        if !d.leaving, !d.hasBall, ![.fetch, .enter, .inside, .peek].contains(d.act), let b = ball, b.fresh, b.free {
+        // oyuncak atıldıysa (yemek yemiyorsa) her şeyi bırakıp peşinden koşar
+        if !d.leaving, d.toy == nil, ![.fetch, .enter, .inside, .peek, .eat, .toBowl, .descend, .leave].contains(d.act), let t = freshToy {
+            d.focus = t
             setAct(d, .fetch)
         }
         d.actT += dt
@@ -371,47 +474,46 @@ extension Snow {
             }
             if d.act == .leave, g.cap == nil, d.relX < -50 || d.relX > w + 50 { d.fading = true }
         case .fetch:
-            guard let b = ball, b.free else { nextAct(d); break }
+            guard let b = d.focus, b.free else { d.focus = nil; nextAct(d); break }
             if b.surface == s {
-                let t = clamp(b.x - g.x0, 10, w - 10)
-                if abs(b.x - d.x) < 18 { pickUp(d, b); break }
-                d.dir = sgn(t - d.relX)
-                move = d.dir * min(d.speed, abs(t - d.relX) / dt)
+                let (m, there) = approach(d, g, x: b.x, dt)
+                if there { pickUp(d, b); break }
+                move = m
             } else if b.surface == nil {
-                // havadaki topun altına koşar, yetişebilecekse zıplayıp havada yakalar
+                // havadaki oyuncağın altına koşar, yetişebilecekse zıplayıp havada yakalar
                 let t = clamp(b.x - g.x0 + b.vx * 0.15, 24, w - 24)
                 let up = d.y - b.y
-                if abs(b.x - d.x) < 70, up > 30, up < 190, b.vy > -250 {
+                if abs(b.x - d.x) < 80, up > 30, up < 200, b.vy > -250 {
                     let T: CGFloat = 0.28
-                    leap(d, toX: b.x + b.vx * T, toY: b.y + b.vy * T + 0.5 * gravity * T * T + 32, T: T)
+                    let gy = b.kind == .frisbee ? gravity * 0.4 : gravity
+                    leap(d, toX: b.x + b.vx * T, toY: b.y + b.vy * T + 0.5 * gy * T * T + 32, T: T)
+                    d.home = 0
                     d.dir = sgn(b.x - d.x) == 0 ? d.dir : sgn(b.x - d.x)
                     return
                 }
                 if abs(t - d.relX) > 3 { d.dir = sgn(t - d.relX); move = d.dir * min(d.speed, abs(t - d.relX) / dt) }
+            } else if case .floor(let k)? = b.surface, case .floor(let i) = s, k != i {
+                // oyuncak öbür ekranda: o ekrana geçip getirir
+                d.pending = .fetch; d.toFloor = k
+                setAct(d, .descend)
+                break
             } else if let bs = b.surface, let bg = ground(bs) {
-                // top başka bir yüzeyde: oraya atlar
+                // oyuncak başka bir yüzeyde (pencerede): oraya atlar
                 let rel = clamp(b.x - bg.x0, 20, bg.w - 20)
-                let tx = bg.x0 + rel, ty = groundY(bg, rel, sink: 0.35)
-                let dist = hypot(tx - d.x, ty - d.y)
-                // önce kenara doğru biraz koşar, sonra atlar
-                d.dir = sgn(tx - d.x)
-                if dist < 900 || g.cap == nil {
-                    leap(d, toX: tx, toY: ty, T: clamp(dist / 650, 0.45, 0.95))
-                    d.home = 0
-                    return
-                }
-                move = d.dir * d.speed
+                d.dir = sgn(bg.x0 + rel - d.x)
+                jump(d, toX: bg.x0 + rel - d.dir * Snow.mouthReach * 0.6, toY: groundY(bg, rel, sink: 0.35))
+                return
             }
-            if d.actT > d.actDur { b.fresh = false; nextAct(d) }
+            if d.actT > d.actDur { b.fresh = false; b.tossed = false; d.focus = nil; nextAct(d) }
         case .sit:
             sinkTo = 0.75
             d.faceCam = true
             if Int(d.actT / 1.3) % 2 == 1 { d.tongue = false } else { d.tongue = true }
             if d.petLeft > 0 { d.tongue = true; d.actDur = max(d.actDur, d.actT + 0.9) }   // sevilirken kalkmaz
             if d.actT > d.actDur {
-                if d.hasBall {
-                    dropBall(d)
-                    setAct(d, .bow)                 // topu bırakıp "hadi at!" der
+                if d.toy != nil {
+                    dropToy(d)
+                    setAct(d, .bow)                 // oyuncağı bırakıp "hadi at!" der
                 } else { nextAct(d) }
             }
         case .bow:
@@ -435,14 +537,16 @@ extension Snow {
             if d.actT > d.actDur { setAct(d, .inside) }
         case .inside:
             d.alpha = 0
-            if let k = kennel { emitZ(d, at: CGPoint(x: k.x + 6, y: k.y - Kennel.doorTop + 12), dt) }
-            if let b = ball, b.fresh, b.free { d.actDur = min(d.actDur, d.actT + 0.6) }   // top atılınca uyanır
+            if let k = kennel(for: d) { emitZ(d, at: CGPoint(x: k.x + 6, y: k.y - Kennel.doorTop + 12), dt) }
+            if freshToy != nil { d.actDur = min(d.actDur, d.actT + 0.6) }        // oyuncak atılınca uyanır
+            if fedBowl(for: d) != nil { d.actDur = min(d.actDur, d.actT + 0.4) }  // mama dökülünce de (hangi ekranda olursa)
             if d.actT > d.actDur { setAct(d, .peek) }
         case .peek:
             // kapıdan başını çıkarıp kameraya bakar
             sinkTo = 0
             d.faceCam = true
             if d.petLeft > 0 { d.actDur = max(d.actDur, d.actT + 0.9) }
+            if fedBowl(for: d) != nil { d.actDur = min(d.actDur, d.actT + 0.5) }
             if d.actT > d.actDur {
                 d.inKennel = false
                 d.age = 0
@@ -454,10 +558,13 @@ extension Snow {
             emitZ(d, at: CGPoint(x: d.x + d.dir * 22, y: d.y - 30), dt)
             if d.actT > d.actDur { setAct(d, .bow) }         // uyanınca gerinir
         case .play:
-            // kimse atmasa da topla kendi kendine oynar: burnuyla iter, havaya atar, peşinden koşar
-            guard let b = ball, b.free, !b.fresh else { nextAct(d); break }
+            // kimse atmasa da oyuncaklarla kendi kendine oynar
+            guard let b = d.focus, b.free, !b.fresh else { d.focus = nil; nextAct(d); break }
             if b.surface == s {
-                if abs(b.x - d.x) < 18 {
+                let (m, there) = approach(d, g, x: b.x, dt)
+                if there {
+                    guard b.kind == .ball else { pickUp(d, b); break }
+                    // topu burnuyla iter ya da havaya atar
                     d.playLeft -= 1
                     b.surface = nil
                     if Bool.random() {
@@ -465,17 +572,107 @@ extension Snow {
                     } else {
                         b.vx = d.dir * rnd(30, 120); b.vy = -rnd(380, 540)
                     }
-                    if d.playLeft <= 0 { setAct(d, .bow); break }
+                    if d.playLeft <= 0 { d.focus = nil; setAct(d, .bow); break }
                 } else {
-                    let t = clamp(b.x - g.x0, 10, w - 10)
-                    d.dir = sgn(t - d.relX)
-                    move = d.dir * min(d.speed, abs(t - d.relX) / dt)
+                    move = m
                 }
             } else if b.surface == nil {
                 let t = clamp(b.x - g.x0, 24, w - 24)
                 if abs(t - d.relX) > 3 { d.dir = sgn(t - d.relX); move = d.dir * min(d.speed, abs(t - d.relX) / dt) }
-            } else { nextAct(d); break }
+            } else { d.focus = nil; nextAct(d); break }
+            if d.actT > d.actDur { d.focus = nil; nextAct(d) }
+        case .toBowl:
+            guard let b = d.bowl ?? bowlFor(d), case .floor(let i) = s, i == b.floor else { nextAct(d); break }
+            d.bowl = b
+            let side: CGFloat = d.x <= b.x ? 1 : -1
+            let t = clamp(bowlStand(b, side: side) - g.x0, 24, max(25, w - 24))
+            let dx = t - d.relX
+            if abs(dx) < 4 {
+                d.dir = side
+                if b.food > 0.02 {
+                    setAct(d, .eat)
+                } else {
+                    // boş kabın başında oturup başını yana eğer
+                    b.beggedAt = time
+                    setAct(d, .sit)
+                    d.tilt = true; d.tongue = false; d.actDur = rnd(2.5, 4)
+                }
+            } else {
+                d.dir = sgn(dx)
+                move = d.dir * min(d.speed, abs(dx) / dt)
+            }
             if d.actT > d.actDur { nextAct(d) }
+        case .eat:
+            sinkTo = 0
+            guard let b = d.bowl else { nextAct(d); break }
+            b.food = max(0, b.food - dt / 9)
+            if b.food <= 0 {
+                // bitirdi: dudaklarını yalayıp mutlu mutlu oturur
+                b.emptiedAt = time
+                setAct(d, .sit)
+                d.tilt = false; d.tongue = true; d.actDur = rnd(2.5, 3.5)
+                addHeart(d); addHeart(d)
+            }
+        case .chew:
+            sinkTo = 0
+            guard d.toy != nil else { nextAct(d); break }
+            if d.actT > d.actDur {
+                dropToy(d, gently: true)
+                setAct(d, .bow)
+            }
+        case .shake:
+            // halatı (frizbiyi) ağzında sallar, sonra savurur ve peşinden koşar
+            sinkTo = 0.4
+            guard let t = d.toy else { nextAct(d); break }
+            if d.actT > d.actDur {
+                guard t.kind == .rope || t.kind == .frisbee else { dropToy(d); nextAct(d); break }
+                if t.kind == .rope {
+                    toss(d, t, vx: d.dir * rnd(160, 320), vy: -rnd(240, 380))
+                } else {
+                    toss(d, t, vx: d.dir * rnd(280, 430), vy: -rnd(330, 460))
+                }
+                d.playLeft -= 1
+                if d.playLeft > 0 { d.focus = t; setAct(d, .fetch) } else { d.focus = nil; setAct(d, .bow) }
+            }
+        case .climb:
+            guard let (ts, rel) = d.jumpTo, let tg = ground(ts) else { d.jumpTo = nil; nextAct(d); break }
+            if d.crouch {
+                // çömelip sıçrar
+                sinkTo = 0.6
+                if d.actT > 0.22 {
+                    let tx = tg.x0 + rel
+                    d.jumpTo = nil
+                    d.crouch = false
+                    d.greet = Double.random(in: 0...1) < 0.35
+                    if tg.index < wins.count, perchOK(tg.index, x: tx) { jump(d, toX: tx, toY: tg.y) } else { nextAct(d) }
+                    return
+                }
+            } else {
+                let dx = d.target - d.relX
+                if abs(dx) < 5 {
+                    d.crouch = true
+                    d.actT = 0
+                    let tx = tg.x0 + rel
+                    if abs(tx - d.x) > 2 { d.dir = sgn(tx - d.x) }
+                } else {
+                    d.dir = sgn(dx)
+                    move = d.dir * min(d.speed, abs(dx) / dt)
+                }
+                if d.actT > d.actDur { d.jumpTo = nil; nextAct(d) }
+            }
+        case .agility:
+            move = agilityGrounded(d, g, dt)
+        case .descend:
+            let dx = d.target - d.relX
+            if abs(dx) < 5 {
+                leapDown(d, g)
+                if d.surface == nil || d.act == .leave { return }
+                d.pending = nil; nextAct(d)
+            } else {
+                d.dir = sgn(dx)
+                move = d.dir * min(d.speed, abs(dx) / dt)
+            }
+            if d.actT > d.actDur { d.pending = nil; nextAct(d) }
         }
 
         d.relX += move * dt
@@ -483,16 +680,20 @@ extension Snow {
             let rate: CGFloat = (d.act == .walk ? 42 : 60) * DogArt.scale     // büyük köpeğin adımı da uzun
             d.gait = (d.gait + dt * abs(move) / rate).truncatingRemainder(dividingBy: 1)
         }
+        guard d.surface == s else { return }        // bu karede atladı
         d.sink += (sinkTo - d.sink) * min(1, dt * 6)
         d.x = g.x0 + d.relX
         d.y = groundY(g, d.relX, sink: d.sink)
         if case .window(let id) = s { d.home = id } else { d.home = 0 }
         var target: CGFloat = 0
-        if let cap = g.cap, !d.faceCam {
+        if d.act == .shake {
+            target = 0.3 * sin(d.actT * 26)            // başını iki yana sallar
+        } else if let cap = g.cap, !d.faceCam {
             let hf = capHeight(cap, at: d.relX + d.dir * 12), hb = capHeight(cap, at: d.relX - d.dir * 12)
             target = clamp(-atan((hf - hb) / 24), -0.35, 0.35)
         }
-        d.pitch += (target - d.pitch) * min(1, dt * 12)
+        d.pitch += (target - d.pitch) * min(1, dt * (d.act == .shake ? 30 : 12))
+        agilityPose(d, dt)
         if abs(move) > 200, let cap = g.cap, let win = g.win { kick(d, cap, win, dt) }
     }
 
@@ -502,6 +703,11 @@ extension Snow {
         d.x += d.vx * dt
         d.y += d.vy * dt
         d.air += dt
+        // kulübeli sahnede ekranın yan kenarlarından dışarı uçmaz (inecek zemin kalmazdı)
+        if hasKennel {
+            let lo = desktop.minX + 24, hi = desktop.maxX - 24
+            if d.x < lo { d.x = lo; d.vx = abs(d.vx) * 0.15 } else if d.x > hi { d.x = hi; d.vx = -abs(d.vx) * 0.15 }
+        }
         d.pitch += (clamp(atan2(d.vy, abs(d.vx) + 1) * 0.45, -0.5, 0.5) - d.pitch) * min(1, dt * 10)
         if d.act == .hop, d.spinFlip > 0, d.vy > -60, d.vy < 60 { d.spinFlip = 0; d.dir = -d.dir }
 
@@ -511,13 +717,15 @@ extension Snow {
             d.burst = true
             burstSnow(cap, w, at: d.x - g.x0, strength: 0.75, span: 14)
         }
-        // havada topu yakalar
-        if !d.hasBall, let b = ball, b.free {
+        // havada (atılan ya da peşinde olduğu) oyuncağı yakalar
+        if d.toy == nil {
             let m = mouthPoint(d)
-            if hypot(m.x - b.x, m.y - b.y) < 22 * DogArt.scale { pickUp(d, b) }
+            for t in toys where t.free && (t.fresh || t.tossed || t === d.focus) {
+                if hypot(m.x - t.x, m.y - t.y) < 22 * DogArt.scale { pickUp(d, t); break }
+            }
         }
         if d.vy > 0, let (s, sy) = surfaceHit(x: d.x, prevY: prevY, y: d.y, sink: 0.35, allow: { w in
-            !(d.leaving && (w.id == d.home || d.age > d.life))
+            !(d.leaving && (w.id == d.home || d.age > d.life)) && !(w.id == d.ignoreWin && d.air < 0.6)
         }) {
             guard let g = ground(s) else { return }
             let impact = d.vy
@@ -526,13 +734,14 @@ extension Snow {
             d.relX = d.x - g.x0
             d.y = sy
             d.sink = 0.35
+            d.ignoreWin = 0
             if let cap = g.cap, let w = g.win {
                 burstSnow(cap, w, at: d.relX, strength: Float(clamp(impact / 2400, 0.25, 0.7)), span: 9)
             }
             if case .window(let id) = s { d.home = id } else { d.home = 0 }
             if d.leaving {
                 d.leaving = false
-                if g.cap == nil { setAct(d, .leave); return }
+                if g.cap == nil && !hasKennel { setAct(d, .leave); return }
             }
             nextAct(d)
             return
@@ -540,7 +749,7 @@ extension Snow {
         if d.air > 2.6 || d.y > desktop.maxY + 90 { d.fading = true }
     }
 
-    // MARK: Top
+    // MARK: Oyuncak
 
     func mouthPoint(_ d: Dog) -> CGPoint {
         let m = DogArt.shared.mouth[clamp(d.frame, 0, DogArt.shared.mouth.count - 1)]
@@ -555,21 +764,27 @@ extension Snow {
         return CGPoint(x: center.x + rx, y: center.y + ry)
     }
 
-    func pickUp(_ d: Dog, _ b: Ball) {
-        b.inMouth = true
-        b.fresh = false
-        b.surface = nil
-        d.hasBall = true
+    func pickUp(_ d: Dog, _ t: Toy) {
+        d.toyFromUser = t.fresh
+        t.inMouth = true
+        t.fresh = false
+        t.tossed = false
+        t.held = false
+        t.surface = nil
+        d.toy = t
+        d.focus = nil
         d.life = max(d.life, d.age + 14)
-        if d.surface != nil { setAct(d, .carry) }
+        if d.surface != nil { setAct(d, d.toyFromUser ? .carry : afterPick(d, t)) }
     }
 
-    func dropBall(_ d: Dog) {
-        guard d.hasBall, let b = ball else { d.hasBall = false; return }
-        d.hasBall = false
-        b.inMouth = false
-        b.vx = d.dir * rnd(20, 70)
-        b.vy = -rnd(60, 140)
+    func dropToy(_ d: Dog, gently: Bool = false) {
+        guard let t = d.toy else { return }
+        d.toy = nil
+        d.toyFromUser = false
+        t.inMouth = false
+        t.surface = nil
+        t.vx = gently ? 0 : d.dir * rnd(20, 70)
+        t.vy = gently ? 0 : -rnd(60, 140)
     }
 
     // MARK: Kar
@@ -660,7 +875,7 @@ extension Snow {
         }
     }
 
-    /// Köpeği gizleyen alanlar: arkasından çıktığı / üstünde durduğu pencere ve öndekiler, ayrıca zeminin altı.
+    /// Köpeği gizleyen alanlar: üstünde durduğu / arkasından çıktığı pencere ve öndekiler.
     func dogOccluders() -> [CGRect] {
         guard let d = dog else { return [] }
         var out: [CGRect] = []
@@ -680,14 +895,19 @@ extension Snow {
             return A.front(blink: d.blinkLeft > 0 || d.petLeft > 0, tongue: d.tongue, tilt: d.tilt,
                            wag: Int(d.actT * (d.petLeft > 0 ? 14 : 9)) & 1)
         case .lie: return A.lie[Int(d.actT * 0.7) & 1]
+        case .agility: return d.speed < 130 ? cyc(A.walk, d.gait) : cyc(A.run, d.gait)
         case .enter, .inside: return cyc(A.walk, d.gait)
-        case .home, .carry: return d.speed < 130 ? cyc(A.walk, d.gait) : cyc(A.run, d.gait)
+        case .home, .carry, .toBowl, .descend: return d.speed < 130 ? cyc(A.walk, d.gait) : cyc(A.run, d.gait)
         case .sit:
             return A.front(blink: d.blinkLeft > 0 || d.petLeft > 0, tongue: d.tongue && !d.hasBall, tilt: d.tilt,
                            wag: Int(d.actT * (d.petLeft > 0 ? 14 : 9)) & 1)
         case .bow: return A.bow[Int(d.actT * 7) & 1]
         case .dig: return A.dig[Int(d.actT * 10) & 1]
         case .walk: return cyc(A.walk, d.gait)
+        case .eat: return A.eat[Int(d.actT * 3.2) & 1]
+        case .chew: return A.chew[Int(d.actT * 2.2) & 1]
+        case .shake: return A.walk[0]
+        case .climb: return d.crouch ? A.bow[0] : cyc(A.run, d.gait)
         default: return cyc(A.run, d.gait)
         }
     }
@@ -698,6 +918,7 @@ extension Snow {
 struct Heart {
     var x: CGFloat; var y: CGFloat; var vx: CGFloat; var age: CGFloat = 0; var size: CGFloat
     var kind = 0                              // 0 kalp, 1 uyku "Z"si
+    var low = false                           // kulübeden çıkıyor: önizlemede pencerelerin arkasında kalır
     var life: CGFloat { kind == 1 ? 2.4 : 1.5 }
 }
 
@@ -705,8 +926,9 @@ extension Snow {
     /// İmleç köpeğin üstünde gezinirken çağrılır: durur, oturur, gözlerini kapatıp keyiflenir; okşadıkça kalp çıkar.
     func petDog(moved: CGFloat) {
         guard let d = dog, !d.fading, d.surface != nil, d.alpha > 0.5 else { return }
-        if [.fetch, .carry, .enter, .inside].contains(d.act) || d.act == .leave && d.alpha < 1 { return }
-        if d.act == .peek {
+        if [.fetch, .carry, .enter, .inside, .climb, .descend, .toBowl].contains(d.act) || d.act == .leave && d.alpha < 1 { return }
+        // yemek yerken, kemirirken, uyurken ya da kapıdan bakarken yerinden kalkmadan sevilir
+        if [.peek, .eat, .chew, .lie, .shake].contains(d.act) {
             d.petLeft = 0.6
             d.heartAcc += moved
             if d.heartAcc > 45 { d.heartAcc = 0; addHeart(d) }
@@ -728,7 +950,7 @@ extension Snow {
         guard let d = dog, !d.fading, d.alpha > 0.5, ![.enter, .inside].contains(d.act) else { return }
         d.life = max(d.life, d.age + 12)
         addHeart(d); addHeart(d)
-        if d.surface != nil, !d.hasBall {
+        if d.surface != nil, !d.hasBall, ![.eat, .chew].contains(d.act) {
             d.inKennel = false
             setAct(d, .hop)
             d.spinFlip = 1
@@ -738,7 +960,8 @@ extension Snow {
     func addHeart(_ d: Dog) {
         guard hearts.count < 30 else { return }
         let top = d.y - DogArt.feetFromTop + 2
-        hearts.append(Heart(x: d.x + rnd(-14, 14) * DogArt.scale, y: top + rnd(0, 8), vx: rnd(-18, 18), size: rnd(0.8, 1.15)))
+        hearts.append(Heart(x: d.x + rnd(-14, 14) * DogArt.scale, y: top + rnd(0, 8), vx: rnd(-18, 18), size: rnd(0.8, 1.15),
+                            low: dogLow(d)))
     }
 
     func stepHearts(_ dt: CGFloat) {
@@ -787,12 +1010,56 @@ extension Snow {
         d.zIn -= dt
         guard d.zIn <= 0, hearts.count < 30 else { return }
         d.zIn = rnd(0.9, 1.3)
-        hearts.append(Heart(x: p.x, y: p.y, vx: rnd(8, 16), size: rnd(0.7, 1.05), kind: 1))
+        hearts.append(Heart(x: p.x, y: p.y, vx: rnd(8, 16), size: rnd(0.7, 1.05), kind: 1, low: d.inKennel))
+    }
+
+    var hasKennel: Bool { !kennels.isEmpty }
+
+    func kennel(onFloor i: Int) -> Kennel? { kennels.first { $0.floor == i } }
+
+    /// Köpeğin bulunduğu ekranın kulübesi (pencerenin üstündeyse altındaki ekranın, yoksa en yakını).
+    func kennel(for d: Dog) -> Kennel? {
+        var fi: Int?
+        if case .floor(let i)? = d.surface { fi = i } else { fi = floorIndex(at: d.x) }
+        if let fi, let k = kennel(onFloor: fi) { return k }
+        return kennels.min { abs($0.x - d.x) < abs($1.x - d.x) }
+    }
+
+    /// Mama dökülmüş kap: önce köpeğin ekranındaki, yoksa en yakını.
+    func fedBowl(for d: Dog) -> Bowl? {
+        let fi = floorIndex(at: d.x)
+        return bowls.filter { $0.food > 0.02 }.min { a, b in
+            if (a.floor == fi) != (b.floor == fi) { return a.floor == fi }
+            return abs(a.x - d.x) < abs(b.x - d.x)
+        }
+    }
+
+    /// Gidilecek kap: dolu olan, yoksa köpeğin ekranındaki.
+    func bowlFor(_ d: Dog) -> Bowl? {
+        if let b = fedBowl(for: d) { return b }
+        let fi = floorIndex(at: d.x)
+        return bowls.first { $0.floor == fi } ?? bowls.first
+    }
+
+    /// İki ekranın zemini yan yana mı (köpek kenardan öbürüne atlayabilir mi).
+    func adjacentFloors(_ i: Int, _ k: Int) -> Bool {
+        guard i < floors.count, k < floors.count else { return false }
+        let a = floors[i], b = floors[k]
+        return (abs(b.minX - a.maxX) < 2 || abs(a.minX - b.maxX) < 2) && abs(a.y - b.y) < 380
+    }
+
+    /// Gezmeye gideceği öbür ekran: yan yanalar daha olası.
+    func pickFloor(from i: Int) -> Int? {
+        let others = floors.indices.filter { $0 != i && kennel(onFloor: $0) != nil }
+        guard !others.isEmpty else { return nil }
+        var r = rnd(0, others.reduce(0) { $0 + (adjacentFloors(i, $1) ? 3 : 1) })
+        for k in others { r -= adjacentFloors(i, k) ? 3 : 1; if r <= 0 { return k } }
+        return others.last
     }
 
     /// Köpeği kulübesinde başlatır: ya içeride uyuyordur ya da kapıdan başını çıkarır.
-    func spawnHomeDog(sleeping: Bool) {
-        guard let k = kennel, k.floor < floors.count else { return }
+    func spawnHomeDog(sleeping: Bool, floor: Int = 0) {
+        guard let k = kennel(onFloor: floor) ?? kennels.first, k.floor < floors.count else { return }
         let f = floors[k.floor]
         let d = Dog(x: k.x, y: f.y, dir: Bool.random() ? 1 : -1)
         d.surface = .floor(k.floor)
@@ -807,42 +1074,33 @@ extension Snow {
         }
     }
 
-    /// Top kulübenin yanında hazır bekler.
-    func spawnRestingBall() {
-        guard let k = kennel, k.floor < floors.count else { return }
-        let f = floors[k.floor]
-        let gap = Kennel.size.width / 2 + 30
-        var x = k.x - gap
-        if x < f.minX + 30 { x = k.x + gap }
-        let b = Ball(x: x, y: f.y - Ball.r)
-        b.surface = .floor(k.floor)
-        b.rel = x - f.minX
-        b.fresh = false
-        ball = b
-    }
-
-    /// Kulübeyi ana ekranın zeminine kurar, köpeği ve topu hazırlar.
+    /// Her ekranın zeminine bir kulübe kurar; yanlarına mama kabı ve oyuncaklar. Köpek ana ekranın kulübesinde uyur.
     func setUpKennel() {
         guard !floors.isEmpty else { return }
-        let f = floors[0]
-        let w = f.maxX - f.minX
-        kennel = Kennel(floor: 0, x: f.minX + (w * 0.8).rounded(), y: f.y)
+        kennels = floors.enumerated().map { i, f in
+            Kennel(floor: i, x: f.minX + ((f.maxX - f.minX) * 0.8).rounded(), y: f.y)
+        }
         hearts = []
         chunks = []
+        setUpBowl()
+        setUpCourses()
+        toys = []
+        toyRespawn = [:]
+        travelFloor = nil
+        lastDogFloor = 0
+        for ken in kennels {
+            for k in ToyKind.allCases { spawnToy(k, floor: ken.floor)?.alpha = 1 }
+        }
         spawnHomeDog(sleeping: true)
-        spawnRestingBall()
-        ballRespawn = 0
     }
 
     func tearDownKennel() {
-        kennel = nil
+        kennels = []
         dog = nil
-        ball = nil
+        toys = []
+        bowls = []
+        courses = []
         hearts = []
-    }
-
-    func keepBall() {
-        guard kennel != nil, ball == nil else { ballRespawn = 0; return }
-        if ballRespawn == 0 { ballRespawn = time + 6 } else if time >= ballRespawn { spawnRestingBall(); ballRespawn = 0 }
+        travelFloor = nil
     }
 }

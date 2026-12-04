@@ -1,4 +1,6 @@
-// DoRe — ekran başına şeffaf katman: kar yığınları, köpek, (katman modunda) taneler ve topaklar.
+// DoRe — ekran başına şeffaf katman: kulübe, mama kabı, oyuncaklar, köpek, kalpler (ve eski kar efektinin parçaları).
+// Kilit ekranında her ekranda tek pencere her şeyi çizer. Masaüstü önizlemesinde iki pencere vardır: eşyalar
+// duvar kâğıdının hemen üstünde (pencerelerin arkasında), köpek ve elindeki/havadaki oyuncaklar pencerelerin üstünde.
 
 import AppKit
 import QuartzCore
@@ -28,6 +30,8 @@ final class CapLayers {
 final class OverlayView: NSView {
     let origin: CGPoint      // bu ekranın Quartz global koordinatlarındaki sol üst köşesi
     unowned let snow: Snow
+    enum Part { case all, scenery, dog }
+    let part: Part
     let root = CALayer()
     let content = CALayer()
     let capsHost = CALayer()
@@ -36,7 +40,12 @@ final class OverlayView: NSView {
     let dogBox = CALayer()
     let dogLayer = CALayer()
     let dogMask = CAShapeLayer()
-    let ballLayer = CALayer()
+    let toysBack = CALayer()        // yerde duran oyuncaklar: köpeğin arkasında
+    let toysFront = CALayer()       // ağızdaki, eldeki, havadaki oyuncaklar: köpeğin önünde
+    var toyLayers: [ObjectIdentifier: (ToyKind, CALayer)] = [:]     // her oyuncağa bir katman (her ekranda bir takım)
+    let bowlEmpty = CALayer()
+    let bowlFull = CALayer()
+    let agility = AgilityLayers()   // parkur: engeller, slalom, tünel, tahterevalli
     var heartPool: [CALayer] = []
     var heartKinds: [Int] = []
     var dogInside = false
@@ -51,9 +60,10 @@ final class OverlayView: NSView {
     var chunkKeys: [CGFloat] = []
     var dogFrame = -1
 
-    init(frame: NSRect, origin: CGPoint, snow: Snow, scale: CGFloat) {
+    init(frame: NSRect, origin: CGPoint, snow: Snow, scale: CGFloat, part: Part = .all) {
         self.origin = origin
         self.snow = snow
+        self.part = part
         super.init(frame: frame)
         // AppKit kök katmanın ayarlarını kendisi yönetir (çevirme ayarını sıfırlayabilir).
         // Bu yüzden y-aşağı koordinatları kendi iç katmanımızda kuruyoruz.
@@ -76,24 +86,24 @@ final class OverlayView: NSView {
 
         capsHost.frame = bounds
         content.addSublayer(capsHost)
-        let bd = (Ball.r + 1) * 2
-        ballLayer.bounds = CGRect(x: 0, y: 0, width: bd, height: bd)
-        ballLayer.contents = Ball.image
-        ballLayer.isHidden = true
-        ballLayer.shadowColor = CGColor(red: 0.04, green: 0.10, blue: 0.28, alpha: 1)
-        ballLayer.shadowOpacity = 0.3
-        ballLayer.shadowRadius = 1.5
-        ballLayer.shadowOffset = CGSize(width: 0, height: 1)
-        ballLayer.shadowPath = CGPath(ellipseIn: ballLayer.bounds.insetBy(dx: 1, dy: 1), transform: nil)
-        // sıra: kulübenin içi < (içerideki) köpek < kulübenin önü < (dışarıdaki) köpek < top < kalpler
+        for (l, img) in [(bowlEmpty, Bowl.empty), (bowlFull, Bowl.full)] {
+            l.contents = img
+            l.bounds = CGRect(origin: .zero, size: Bowl.size)
+            l.isHidden = true
+        }
+        // sıra: kulübenin içi < (içerideki) köpek < kulübenin önü < mama kabı < yerdeki oyuncaklar < (dışarıdaki) köpek
+        //       < ağızdaki/havadaki oyuncaklar < kalpler
         for (l, img) in [(kennelBack, Kennel.back), (kennelFront, Kennel.front)] {
             l.contents = img
             l.bounds = CGRect(origin: .zero, size: Kennel.size)
             l.isHidden = true
             content.addSublayer(l)
         }
-        content.insertSublayer(dogBox, above: kennelFront)
-        content.addSublayer(ballLayer)
+        content.addSublayer(bowlEmpty)
+        content.addSublayer(bowlFull)
+        for l in [toysBack, toysFront] { l.frame = bounds; content.addSublayer(l) }
+        content.insertSublayer(dogBox, below: toysFront)
+        agility.install(in: content, below: toysBack, front: toysFront)
         if Settings.renderer == .metal, let m = MetalSnow(scale: scale) {
             metal = m
             m.layer.frame = bounds
@@ -119,8 +129,10 @@ final class OverlayView: NSView {
         }
         updateCaps(frameNo)
         updateDog()
+        updateAgility()
         updateKennel()
-        updateBall()
+        updateBowl()
+        updateToys()
         updateHearts()
     }
 
@@ -251,7 +263,7 @@ final class OverlayView: NSView {
     // MARK: Köpek
 
     func updateDog() {
-        guard let d = snow.dog, d.alpha > 0.01 else {
+        guard let d = snow.dog, d.alpha > 0.01, part == .all || (part == .scenery) == snow.dogLow(d) else {
             if !dogBox.isHidden { dogBox.isHidden = true }
             return
         }
@@ -266,13 +278,14 @@ final class OverlayView: NSView {
         dogBox.frame = box
         if d.inKennel != dogInside {
             dogInside = d.inKennel
-            content.insertSublayer(dogBox, above: d.inKennel ? kennelBack : kennelFront)
+            if d.inKennel { content.insertSublayer(dogBox, above: kennelBack) } else { content.insertSublayer(dogBox, below: toysFront) }
         }
         dogBox.opacity = Float(d.alpha)
         let fi = d.frame
         if dogLayer.contents == nil { dogLayer.contents = DogArt.shared.atlas }
         if fi != dogFrame { dogFrame = fi; dogLayer.contentsRect = DogArt.shared.rects[fi] }
-        dogLayer.transform = CATransform3DRotate(CATransform3DMakeScale(d.faceCam ? 1 : d.dir, 1, 1), d.pitch, 0, 0, 1)
+        let near = 1 - 0.05 * d.depth          // slalomda direklerin arkasındayken biraz küçük (uzak)
+        dogLayer.transform = CATransform3DRotate(CATransform3DMakeScale((d.faceCam ? 1 : d.dir) * near, near, 1), d.pitch, 0, 0, 1)
 
         // Pencerenin (ve öndeki pencerelerin) arkasında kalan kısmı gizle
         let local = dogBox.bounds
@@ -295,14 +308,18 @@ final class OverlayView: NSView {
 
 extension OverlayView {
     func updateKennel() {
-        guard let k = snow.kennel else {
+        // bu ekranın kulübesi (her ekranda bir tane)
+        let sz = Kennel.size
+        let sink = max(2, min(Kennel.doorBottom, 5))      // kapı eşiği zemine otursun, karlı dibi biraz aşağı taşsın
+        func boxOf(_ k: Kennel) -> CGRect {
+            CGRect(x: k.x - sz.width / 2 - origin.x, y: k.y + sink - sz.height - origin.y, width: sz.width, height: sz.height)
+        }
+        guard part != .dog, let k = snow.kennels.first(where: { boxOf($0).intersects(bounds) }) else {
             if !kennelFront.isHidden { kennelBack.isHidden = true; kennelFront.isHidden = true }
             return
         }
-        let sz = Kennel.size
-        let sink = max(2, min(Kennel.doorBottom, 5))      // kapı eşiği zemine otursun, karlı dibi biraz aşağı taşsın
-        let box = CGRect(x: k.x - sz.width / 2 - origin.x, y: k.y + sink - sz.height - origin.y, width: sz.width, height: sz.height)
-        let show = box.intersects(bounds)
+        let box = boxOf(k)
+        let show = true
         for l in [kennelBack, kennelFront] {
             if l.isHidden == show { l.isHidden = !show }
             if show && l.frame != box { l.frame = box }
@@ -311,7 +328,7 @@ extension OverlayView {
 
     func updateHearts() {
         var k = 0
-        for h in snow.hearts {
+        for h in snow.hearts where part == .all || (part == .scenery) == h.low {
             let p = CGPoint(x: h.x - origin.x, y: h.y - origin.y)
             guard bounds.insetBy(dx: -10, dy: -10).contains(p) else { continue }
             let l: CALayer
@@ -338,25 +355,71 @@ extension OverlayView {
         while j < heartPool.count { if !heartPool[j].isHidden { heartPool[j].isHidden = true }; j += 1 }
     }
 
-    func updateBall() {
-        guard let b = snow.ball, b.alpha > 0.01 else {
-            if !ballLayer.isHidden { ballLayer.isHidden = true }
+    func updateBowl() {
+        let sz = Bowl.size
+        func boxOf(_ b: Bowl) -> CGRect {
+            CGRect(x: b.x - sz.width / 2 - origin.x, y: b.y + 2 - sz.height - origin.y, width: sz.width, height: sz.height)
+        }
+        guard part != .dog, let b = snow.bowls.first(where: { boxOf($0).intersects(bounds) }) else {
+            if !bowlEmpty.isHidden { bowlEmpty.isHidden = true; bowlFull.isHidden = true }
             return
         }
-        let p = CGPoint(x: b.x - origin.x, y: b.y - origin.y)
-        var hide = !bounds.insetBy(dx: -12, dy: -12).contains(p)
-        // arkadaki bir pencerenin üstündeyse öndeki pencereler topu örter
-        if !hide, case .window(let id)? = b.surface, let i = snow.wins.firstIndex(where: { $0.id == id }) {
-            hide = snow.covered(CGPoint(x: b.x, y: b.y), before: i)
+        let box = boxOf(b)
+        let show = true
+        for l in [bowlEmpty, bowlFull] {
+            if l.isHidden == show { l.isHidden = !show }
+            if show && l.frame != box { l.frame = box }
         }
-        if hide {
-            if !ballLayer.isHidden { ballLayer.isHidden = true }
-            return
+        let o = Float(b.shown)
+        if abs(bowlFull.opacity - o) > 0.01 || (o == 0) != (bowlFull.opacity == 0) { bowlFull.opacity = o }
+    }
+
+    func updateToys() {
+        let d = snow.dog
+        var seen = Set<ObjectIdentifier>()
+        for t in snow.toys {
+            let id = ObjectIdentifier(t)
+            seen.insert(id)
+            let l: CALayer
+            if let (k, old) = toyLayers[id], k == t.kind { l = old } else {
+                toyLayers[id]?.1.removeFromSuperlayer()
+                l = CALayer()
+                l.contents = t.kind.image
+                l.bounds = CGRect(origin: .zero, size: t.kind.size)
+                l.isHidden = true
+                l.shadowColor = CGColor(red: 0.04, green: 0.10, blue: 0.28, alpha: 1)
+                l.shadowOpacity = 0.25
+                l.shadowRadius = 1.5
+                l.shadowOffset = CGSize(width: 0, height: 1)
+                toysBack.addSublayer(l)
+                toyLayers[id] = (t.kind, l)
+            }
+            var hide = t.alpha < 0.01 || !(part == .all || (part == .scenery) == snow.toyLow(t))
+            let p = CGPoint(x: t.x - origin.x, y: t.y - origin.y)
+            if !hide { hide = !bounds.insetBy(dx: -40, dy: -40).contains(p) }
+            // kemirirken kemik köpeğin resminin içinde
+            if !hide, t.inMouth, let d, d.act == .chew, DogArt.shared.chewHasBone { hide = true }
+            // arkadaki bir pencerenin üstündeyse ya da ağızdaki köpek bir pencerenin arkasındaysa öndekiler örter
+            if !hide, case .window(let id)? = t.surface, let i = snow.wins.firstIndex(where: { $0.id == id }) {
+                hide = snow.covered(CGPoint(x: t.x, y: t.y), before: i)
+            }
+            if !hide, t.inMouth, snow.dogOccluders().contains(where: { $0.contains(CGPoint(x: t.x, y: t.y)) }) { hide = true }
+            if hide {
+                if !l.isHidden { l.isHidden = true }
+                continue
+            }
+            let front = t.inMouth || t.held || t.surface == nil
+            let host = front ? toysFront : toysBack
+            if l.superlayer !== host { host.addSublayer(l) }
+            if l.isHidden { l.isHidden = false }
+            l.position = p
+            l.opacity = Float(t.alpha)
+            l.transform = CATransform3DMakeRotation(t.angle, 0, 0, 1)
         }
-        ballLayer.isHidden = false
-        ballLayer.position = p
-        ballLayer.opacity = Float(b.alpha)
-        ballLayer.transform = CATransform3DMakeRotation(b.angle, 0, 0, 1)
+        for (id, (_, l)) in toyLayers where !seen.contains(id) {
+            l.removeFromSuperlayer()
+            toyLayers[id] = nil
+        }
     }
 }
 

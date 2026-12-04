@@ -1,0 +1,4 @@
+Use your image generation tool to create exactly ONE image, then copy the generated file into the current directory as bowl.png. Do not do anything else.
+
+Content: two identical photorealistic sturdy ceramic dog food bowls side by side, deep forest green glaze outside with a cream white inner rim and a small cream white paw print on the front, wide and shallow, seen from the front and slightly above so the top of the contents is visible. LEFT bowl: empty. RIGHT bowl: filled with a heaped mound of small round brown dry dog kibble. Both bowls the same size and at the same height, with a wide empty magenta gap between them. Landscape image 1536x1024.
+Background: completely flat, uniform, solid pure magenta (#FF00FF) everywhere around it, no gradient, no floor, no shadow, no other objects, no text. Soft even lighting.

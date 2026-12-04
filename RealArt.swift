@@ -21,6 +21,9 @@ struct RealArt {
     let kennelFront: CGImage
     let ball: CGImage?
     let icon: CGImage?
+    /// oyuncaklar ve mama kabı: Art/prepare.swift pt başına `objPx` piksel yazar
+    let objects: [String: CGImage]
+    static let objPx: CGFloat = 3
 
     static let shared: RealArt? = load()
 
@@ -36,9 +39,17 @@ struct RealArt {
               let info = try? JSONDecoder().decode(Info.self, from: data),
               let atlas = image("dore_atlas"), let kb = image("kennel_back"), let kf = image("kennel_front"),
               info.mouth.count == info.count, atlas.width % info.count == 0 else { return nil }
-        return RealArt(info: info, atlas: atlas, kennelBack: kb, kennelFront: kf, ball: image("ball"), icon: image("dore_icon"))
+        var objects: [String: CGImage] = [:]
+        for name in ["rope", "frisbee", "bone", "bowl_empty", "bowl_full"] { objects[name] = image(name) }
+        return RealArt(info: info, atlas: atlas, kennelBack: kb, kennelFront: kf, ball: image("ball"), icon: image("dore_icon"),
+                       objects: objects)
     }
 
     func group(_ name: String) -> [Int] { info.groups[name] ?? [] }
+    /// Hazır bir nesne görseli ve ekrandaki boyutu (pt).
+    func object(_ name: String) -> (CGImage, CGSize)? {
+        guard let img = objects[name] else { return nil }
+        return (img, CGSize(width: CGFloat(img.width) / RealArt.objPx, height: CGFloat(img.height) / RealArt.objPx))
+    }
     var kennelSize: CGSize { CGSize(width: info.kennel.size[0], height: info.kennel.size[1]) }
 }

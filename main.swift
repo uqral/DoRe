@@ -50,6 +50,9 @@ if let i = args.firstIndex(of: "--dogsheet"), i + 1 < args.count {
     exit(0)
 }
 
+// DoRe zaten açıksa ikinci kopya açılmaz: açık olan menüsünü gösterir (SingleInstance.swift)
+SingleInstance.ensure()
+
 let app = NSApplication.shared
 let delegate = AppDelegate()
 app.delegate = delegate

@@ -23,11 +23,16 @@ Gereken: macOS 14 (Sonoma) veya daha yenisi. Apple Silicon (M1/M2/M3/M4…) ve I
 3) DoRe menü çubuğunda (ekranın sağ üstü) pati simgesi olarak çalışır, Dock'ta görünmez.
    Menüden:
      • Kilit ekranında köpek — aç/kapat
-     • Önizle (masaüstünde) — sahneyi kilitlemeden masaüstünde gösterir
+     • Önizle (masaüstünde) — kilitlemeden masaüstünde gösterir: kulübe, mama kabı ve oyuncaklar
+       pencerelerin arkasında durur, DoRe ise pencerelerin üstüne zıplayıp aralarında dolaşır
+     • Önizlemede gizle — tam ekran uygulamalarda ve seçtiğiniz uygulamalar öndeyken DoRe görünmesin
      • Oturum açılışında başlat — Mac her açıldığında DoRe kendiliğinden başlasın
+     • Sürüm / Güncellemeleri denetle — DoRe yeni sürümleri günde bir kendisi denetler ve kurar;
+       buradan hemen de denetlenebilir
      • Çıkış
 
-Ekranı kilitleyin (Control + Command + Q): ekranın altında karlı kulübesiyle DoRe belirir. Topu fareyle tutup
-fırlatabilir, köpeği okşayabilirsiniz. Kilit açılınca her şey kapanır; DoRe beklerken işlemci harcamaz.
+Ekranı kilitleyin (Control + Command + Q): ekranın altında karlı kulübesiyle DoRe belirir. Top, halat, frizbi ve
+kemiği fareyle tutup fırlatabilir, köpeği okşayabilirsiniz. Mama kabına tıklayınca mama dökülür, DoRe koşup gelir.
+Birden çok ekran bağlıysa her ekranda kulübesi ve oyuncakları olur; DoRe ekranlar arasında gezer. Kilit açılınca her şey kapanır; DoRe beklerken işlemci harcamaz.
 
 Kaldırmak için: menüden Çıkış, ardından Uygulamalar klasöründeki DoRe'yi Çöp Sepeti'ne atın.

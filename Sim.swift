@@ -1,4 +1,4 @@
-// DoRe — simülasyon: pencereler, kar yığınları, fizik, kar yağışı.
+// DoRe — simülasyon: pencereler (önizlemede köpek üstlerinde gezinir), eski kar efektinin yığınları ve fiziği.
 
 import AppKit
 
@@ -87,12 +87,17 @@ final class Snow {
 
     var dog: Dog?
     var nextDog: Double = 25
-    var ball: Ball?
+    var toys: [Toy] = []
+    var toyRespawn: [Int: Double] = [:]  // zemin*8 + oyuncak türü → yeniden belireceği an
+    var bowls: [Bowl] = []               // her ekranda bir mama kabı
+    var courses: [Course] = []           // her ekranda bir parkur (Agility.swift)
     var hearts: [Heart] = []
-    var kennel: Kennel?
-    var ballRespawn: Double = 0
+    var kennels: [Kennel] = []           // her ekranda bir kulübe (köpek tek; ekranlar arasında gezer)
+    var travelFloor: Int?                // köpek yan yana olmayan bir ekrana geçiyor: oradaki kulübeden çıkacak
+    var lastDogFloor = 0
     var floors: [Floor] = []             // ekranların alt kenarı (Dock'un üstü): köpek burada da koşar
     var lockMode = false                 // kilit ekranı: pencere yok, köpek alttan gelir
+    var screens: [CGRect] = []           // ekranların kullanılabilir alanları (Quartz; menü çubuğunun altı)
     var mouse = CGPoint.zero             // imlecin yeri (Quartz)
 
     init(analytic: Bool) { self.analytic = analytic }
@@ -562,8 +567,10 @@ final class Snow {
             emitSpill(cap, w)
             if time - cap.lastTouch < 3 { relax(cap) }
         }
-        stepBall(dt)
-        keepBall()
+        stepToys(dt)
+        keepToys(dt)
+        stepBowl(dt)
+        stepCourses(dt)
         updateDog(dt)
         stepHearts(dt)
     }
@@ -572,6 +579,6 @@ final class Snow {
         caps.removeAll()
         chunks.removeAll()
         dog = nil
-        ball = nil
+        toys = []
     }
 }
