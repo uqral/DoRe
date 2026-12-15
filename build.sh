@@ -13,7 +13,7 @@ export CLANG_MODULE_CACHE_PATH="$TMP/modcache"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-SOURCES=(Common.swift Sim.swift Dog.swift DogArt.swift RealArt.swift Kennel.swift Toy.swift Bowl.swift Climb.swift Agility.swift Hiding.swift SingleInstance.swift Updater.swift Metal.swift Overlay.swift App.swift Demo.swift main.swift)
+SOURCES=(Common.swift Sim.swift Dog.swift DogArt.swift RealArt.swift Kennel.swift Toy.swift Bowl.swift Climb.swift Shy.swift Agility.swift Hiding.swift SingleInstance.swift Updater.swift Metal.swift Overlay.swift App.swift Demo.swift main.swift)
 BINS=()
 for arch in $ARCHS; do
     echo "→ derleniyor ($arch)"

@@ -34,11 +34,15 @@ open build/DoRe.app
 ```
 
 Menü: kilit ekranında köpek (aç/kapat), önizle (sahneyi masaüstünde gösterir), oturum açılışında başlat, çıkış.
+Önizleme ayarı hatırlanır: açıkken ekran kilitlenirse kilit açılınca, açıkken uygulamadan çıkılırsa yeniden açılınca
+masaüstüne geri gelir.
 
 **Masaüstü önizlemesi:** kulübe, mama kabı ve oyuncaklar masaüstü düzeyinde, pencerelerin arkasında durur; yalnızca
 DoRe pencerelerin üstünde dolaşır. Pencerelerin üst kenarına sıçrar, orada koşar, oturur, uyur; pencereden pencereye
 atlar, sonra aşağı iner. Üstünde durduğu pencere sürüklenince onunla gider, sert sallanırsa atlar, pencere kapanırsa
-düşer. Öndeki pencereler onu örter.
+düşer. Öndeki pencereler onu örter. Önizlemede bir pencereyi örterken imleç üstüne gelirse (okşanmak yerine) ya da
+yazı yazılırken öndeki pencereyi örtüyorsa oradan kaçar: pencereleri örtmeyen en yakın boş yere ya da kulübesine
+koşar, yazı sürdükçe yerinden pek kıpırdamaz. Boş masaüstünde ve kilit ekranında yine okşanır.
 
 Önizlemede gizlenme (menü → "Önizlemede gizle"): bir uygulama tam ekrandayken o ekranda DoRe görünmez (açılıp
 kapatılabilir); listeye eklenen uygulamalar öndeyken önizleme tümüyle gizlenir ve durur. Kilit ekranını etkilemez.
@@ -57,7 +61,7 @@ anlatılır). Sürüm numarası `Info.plist` → `CFBundleShortVersionString`'de
 
 DoRe kurulu Mac'lerde açılıştan 20 sn sonra ve günde bir `Yayin/guncelleme-adresi.txt` içindeki adresteki
 `update.json`'a bakar (menüde "Sürüm …" satırı ve "Güncellemeleri denetle" de var). Yeni sürüm varsa indirir,
-imzasını doğrular, kilit ekranı ya da önizleme kapalıyken kendini değiştirir ve yeniden açılır. İmza
+imzasını doğrular, kilit ekranında değilken kendini değiştirir ve yeniden açılır (önizleme açıksa sürer). İmza
 `Yayin/gizli/ozel-anahtar.txt` ile atılır; uygulamada yalnızca açık anahtar (`Yayin/acik-anahtar.txt`) bulunur,
 yani bu dosyaya sahip olmayan kimse güncelleme gönderemez.
 

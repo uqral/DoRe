@@ -16,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var frameNo = 0
     let defaults = UserDefaults.standard
     var enabled = true                  // kilit ekranında köpek
-    var preview = false                 // masaüstünde önizleme
+    var preview = false                 // masaüstünde önizleme (ayar: kalıcı; kilitten sonra ve yeniden açılışta geri gelir)
     var lockScene = false               // sahne kilit ekranında mı
     var toyPanel: ToyPanel?
     var dogPanel: DogPanel?
@@ -90,12 +90,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let dc = DistributedNotificationCenter.default()
         dc.addObserver(self, selector: #selector(locked), name: NSNotification.Name("com.apple.screenIsLocked"), object: nil)
         dc.addObserver(self, selector: #selector(unlocked), name: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil)
-        // Kilit açıkken başka hiçbir şey çalışmaz.
-        if Settings.env["KAR_PREVIEW"] != nil { togglePreview() }      // ölçüm / test için
+        // Kilit açıkken önizleme kapalıysa başka hiçbir şey çalışmaz. Önizleme açık bırakılarak çıkıldıysa geri gelir.
+        if Settings.env["KAR_PREVIEW"] != nil || defaults.bool(forKey: "preview") {      // KAR_PREVIEW: ölçüm / test için
+            preview = true
+            startScene(lock: false)
+        }
 
-        // güncelleme: açılışta ve günde bir denetlenir; sahne açıkken kurulmaz (kilit ekranı, önizleme)
+        // güncelleme: açılışta ve günde bir denetlenir; kilit ekranındayken kurulmaz (kilit açılınca kurulur).
+        // Önizleme açıkken kurulabilir: uygulama yeniden açılınca önizleme kaldığı yerden sürer.
         let up = Updater.shared
-        up.canInstall = { [weak self] in !(self?.sceneActive ?? true) }
+        up.canInstall = { [weak self] in !((self?.sceneActive ?? true) && (self?.lockScene ?? true)) }
         up.onStatus = { [weak self] in self?.refreshUpdateItem() }
         up.start()
     }
@@ -314,15 +318,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func sessionOn() { setPaused("session", false) }
 
     @objc func locked() {
-        preview = false
+        // önizleme açıksa kilit süresince durur (ayarı korunur), kilit açılınca geri gelir
         guard enabled else { stopScene(); return }
         startScene(lock: true)
     }
     @objc func unlocked() {
-        // kilit açılınca hiçbir şey kalmaz
-        preview = false
+        // kilit açılınca kilit sahnesi kapanır; önizleme açık bırakıldıysa masaüstüne geri döner
         stopScene()
-        DispatchQueue.main.async { Updater.shared.installIfReady() }
+        Updater.shared.installIfReady()          // hazır güncelleme varsa şimdi kurulur, uygulama yeniden açılır
+        if preview { startScene(lock: false) }
     }
 
     @objc func tick(_ l: CADisplayLink) {
@@ -337,6 +341,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             snow.poll()
             lastPoll = snow.time
             updateFullscreen()
+            // yazı yazılıyorsa köpek önündeki pencereden çekilir (izin gerektirmez: yalnızca son basışın zamanı okunur)
+            snow.keyIdle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
         }
         let mp = NSEvent.mouseLocation
         snow.mouse = CGPoint(x: mp.x, y: (NSScreen.screens.first?.frame.height ?? 0) - mp.y)
@@ -432,6 +438,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func togglePreview() {
         preview.toggle()
+        defaults.set(preview, forKey: "preview")
         if preview { startScene(lock: false) } else { stopScene(); DispatchQueue.main.async { Updater.shared.installIfReady() } }
     }
     @objc func toggleLogin() {
@@ -481,5 +488,30 @@ enum SkyLight {
         }
         _ = add(cid, space, windows.map { NSNumber(value: $0.windowNumber) } as CFArray, 7)
         return true
+    }
+
+    typealias CopySpaces = @convention(c) (Int32) -> Unmanaged<CFArray>?
+    /// O an tam ekran alanı (space) gösteren ekranların kimlikleri (büyük harf UUID). "Ekranlar ayrı alanlar
+    /// kullansın" kapalıysa macOS tek kayıt verir, kimliği "Main" olur: o zaman bütün ekranlar sayılır.
+    static func fullscreenDisplays() -> Set<String> {
+        guard let conn = sym("SLSMainConnectionID", MainConn.self),
+              let copy = sym("SLSCopyManagedDisplaySpaces", CopySpaces.self),
+              let list = copy(conn())?.takeRetainedValue() as? [[String: Any]] else { return [] }
+        var out = Set<String>()
+        for d in list {
+            guard let id = d["Display Identifier"] as? String,
+                  let cur = d["Current Space"] as? [String: Any],
+                  (cur["type"] as? Int) == 4 else { continue }      // 4: tam ekran uygulama alanı
+            out.insert(id.uppercased())
+        }
+        return out
+    }
+
+    /// Ekranın alan listesindeki kimliği.
+    static func displayID(_ s: NSScreen) -> String? {
+        guard let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let u = CGDisplayCreateUUIDFromDisplayID(n.uint32Value)?.takeRetainedValue(),
+              let str = CFUUIDCreateString(nil, u) else { return nil }
+        return (str as String).uppercased()
     }
 }

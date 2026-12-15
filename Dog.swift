@@ -12,6 +12,7 @@ enum DogAct {
     case shake, chew            // halatı/frizbiyi ağzında sallar · kemiği yatıp kemirir
     case climb, descend         // pencereye sıçrar · pencereden (ya da başka ekrandan) kulübenin zeminine iner
     case agility                // parkuru koşar: engel, slalom, tünel, tahterevalli (Agility.swift)
+    case flee                   // önizlemede yoldan çekilir: pencereleri örtmeyen boş bir yere koşar (Shy.swift)
 }
 
 /// Ekranın alt kenarı boyunca uzanan "zemin" (Quartz, y = zeminin çizgisi).
@@ -72,6 +73,8 @@ final class Dog {
     var agility: AgilityRun?                 // .agility: parkurdaki koşusu
     var lift: CGFloat = 0                    // tahterevallinin üstünde zeminden yüksekliği
     var depth: CGFloat = 0                   // slalomda: +1 direklerin arkasında, -1 önünde
+    var scared = false                       // yoldan çekiliyor (.flee ya da hızlıca kulübesine)
+    var fleeX: CGFloat = 0                   // .flee: kaçtığı boş yer (Quartz x)
     var hasBall: Bool { toy != nil }
     init(x: CGFloat, y: CGFloat, dir: CGFloat) { self.x = x; self.y = y; self.dir = dir }
 }
@@ -235,7 +238,8 @@ extension Snow {
         // kulübeye ya da mama kabına gidecekse önce pencereden iner; kap başka ekrandaysa o ekrana geçer
         if a == .toBowl, d.bowl == nil { d.bowl = bowlFor(d) }
         if a != .agility { d.agility = nil }
-        if a == .home || a == .toBowl, hasKennel {
+        if ![.flee, .home, .descend, .enter].contains(a) { d.scared = false }
+        if a == .home || a == .toBowl || a == .flee, hasKennel {
             var away = false
             var dest: Int?
             if case .window? = d.surface { away = true }
@@ -286,7 +290,7 @@ extension Snow {
             d.target = d.relX < w / 2 ? -80 : w + 80
         case .home:
             d.target = (kennel(for: d)?.x ?? 0) - (g?.x0 ?? 0)
-            d.speed = Bool.random() ? rnd(80, 95) : rnd(240, 300); d.actDur = 25
+            d.speed = d.scared ? rnd(400, 460) : Bool.random() ? rnd(80, 95) : rnd(240, 300); d.actDur = 25
         case .enter:
             d.actDur = 0.55; d.inKennel = true
         case .inside:
@@ -315,6 +319,9 @@ extension Snow {
         case .agility:
             if !startAgility(d) { setAct(d, .run); return }
             d.actDur = 60
+        case .flee:
+            d.target = d.fleeX - (g?.x0 ?? 0)
+            d.speed = rnd(400, 460); d.actDur = 8
         }
     }
 
@@ -333,6 +340,12 @@ extension Snow {
         d.bowl = nil
         if let t = d.toy { setAct(d, d.toyFromUser ? .carry : afterPick(d, t)); return }
         if let t = freshToy { d.focus = t; setAct(d, .fetch); return }
+        if !lockMode, time < shyUntil {
+            // yazı yazılırken ya da imleçten kaçtıktan sonra yerinden pek kıpırdamaz; bir şeyi örtüyorsa çekilir
+            if dogCovers(d), shoo(d, from: nil) { return }
+            setAct(d, d.act == .sit ? (Bool.random() ? .lie : .bow) : .sit)
+            return
+        }
         if let b = fedBowl(for: d) { d.bowl = b; setAct(d, .toBowl); return }
         if d.greet { d.greet = false; setAct(d, .sit); return }
         if d.age > d.life { setAct(d, hasKennel ? .home : .leave); return }
@@ -450,7 +463,7 @@ extension Snow {
         let w = g.w
 
         switch d.act {
-        case .run, .walk, .carry, .leave, .home:
+        case .run, .walk, .carry, .leave, .home, .flee:
             var t = d.target
             if d.act == .carry { t = clamp(mouse.x - g.x0, 30, max(31, w - 30)) }
             if d.act != .leave { t = clamp(t, 24, max(25, w - 24)) }
@@ -458,6 +471,7 @@ extension Snow {
             if abs(dx) < 5 || d.actT > d.actDur {
                 if d.act == .carry { setAct(d, .sit) }
                 else if d.act == .home { setAct(d, .enter) }
+                else if d.act == .flee { setAct(d, .sit); d.tilt = true }      // çekildiği yerden dönüp bakar
                 else if d.act == .leave { d.fading = true }
                 else { nextAct(d) }
             } else {
@@ -540,6 +554,7 @@ extension Snow {
             if let k = kennel(for: d) { emitZ(d, at: CGPoint(x: k.x + 6, y: k.y - Kennel.doorTop + 12), dt) }
             if freshToy != nil { d.actDur = min(d.actDur, d.actT + 0.6) }        // oyuncak atılınca uyanır
             if fedBowl(for: d) != nil { d.actDur = min(d.actDur, d.actT + 0.4) }  // mama dökülünce de (hangi ekranda olursa)
+            if time < shyUntil, freshToy == nil { d.actDur = max(d.actDur, d.actT + 0.5) }  // yazı sürerken çıkmaz
             if d.actT > d.actDur { setAct(d, .peek) }
         case .peek:
             // kapıdan başını çıkarıp kameraya bakar
@@ -897,7 +912,7 @@ extension Snow {
         case .lie: return A.lie[Int(d.actT * 0.7) & 1]
         case .agility: return d.speed < 130 ? cyc(A.walk, d.gait) : cyc(A.run, d.gait)
         case .enter, .inside: return cyc(A.walk, d.gait)
-        case .home, .carry, .toBowl, .descend: return d.speed < 130 ? cyc(A.walk, d.gait) : cyc(A.run, d.gait)
+        case .home, .carry, .toBowl, .descend, .flee: return d.speed < 130 ? cyc(A.walk, d.gait) : cyc(A.run, d.gait)
         case .sit:
             return A.front(blink: d.blinkLeft > 0 || d.petLeft > 0, tongue: d.tongue && !d.hasBall, tilt: d.tilt,
                            wag: Int(d.actT * (d.petLeft > 0 ? 14 : 9)) & 1)
@@ -926,7 +941,9 @@ extension Snow {
     /// İmleç köpeğin üstünde gezinirken çağrılır: durur, oturur, gözlerini kapatıp keyiflenir; okşadıkça kalp çıkar.
     func petDog(moved: CGFloat) {
         guard let d = dog, !d.fading, d.surface != nil, d.alpha > 0.5 else { return }
-        if [.fetch, .carry, .enter, .inside, .climb, .descend, .toBowl].contains(d.act) || d.act == .leave && d.alpha < 1 { return }
+        if [.fetch, .carry, .enter, .inside, .climb, .descend, .toBowl, .flee].contains(d.act) || d.act == .leave && d.alpha < 1 { return }
+        // önizlemede bir pencereyi örtüyorsa okşanmaz, yoldan çekilir (Shy.swift)
+        if d.scared || dogCovers(d) { return }
         // yemek yerken, kemirirken, uyurken ya da kapıdan bakarken yerinden kalkmadan sevilir
         if [.peek, .eat, .chew, .lie, .shake].contains(d.act) {
             d.petLeft = 0.6
@@ -1082,6 +1099,7 @@ extension Snow {
         }
         hearts = []
         chunks = []
+        shyUntil = 0
         setUpBowl()
         setUpCourses()
         toys = []

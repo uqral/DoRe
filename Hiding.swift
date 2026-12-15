@@ -38,10 +38,19 @@ extension AppDelegate {
         applyVisibility()
     }
 
-    /// Bir pencerenin ekranı tümüyle kapladığı (tam ekran) ekranlar.
+    /// Tam ekran uygulama gösteren ya da bir pencerenin tümüyle kapladığı ekranlar.
     func updateFullscreen() {
         var s = Set<Int>()
         if !lockScene && hideFullscreen {
+            // 1) macOS'un tam ekran alanı: çentikli ekranlarda tam ekran pencere çentiğin altından başlar, ekranı
+            //    birebir kaplamaz; bu yüzden alanın türüne bakılır.
+            let fs = SkyLight.fullscreenDisplays()
+            if !fs.isEmpty {
+                for (i, screen) in NSScreen.screens.enumerated() where i < screenRects.count {
+                    if fs.contains("MAIN") || SkyLight.displayID(screen).map(fs.contains) == true { s.insert(i) }
+                }
+            }
+            // 2) tam ekran alanı açmadan ekranı kaplayan pencereler (bazı oyunlar, oynatıcılar)
             for (i, r) in screenRects.enumerated() where snow.wins.contains(where: { w in
                 abs(w.frame.minX - r.minX) < 1 && abs(w.frame.minY - r.minY) < 1
                     && abs(w.frame.width - r.width) < 1 && abs(w.frame.height - r.height) < 1

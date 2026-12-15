@@ -85,6 +85,7 @@ extension Snow {
         case .home?: return kennel(for: d)?.x
         case .toBowl?: return (d.bowl ?? bowlFor(d))?.x
         case .fetch?: return d.focus?.x
+        case .flee?: return d.fleeX
         default: return nil
         }
     }
@@ -111,7 +112,7 @@ extension Snow {
         }
         d.descendRight = right
         d.target = right ? g.w - 12 : 12
-        d.speed = d.pending == .toBowl ? rnd(280, 340) : rnd(200, 290)
+        d.speed = d.scared ? rnd(380, 440) : d.pending == .toBowl ? rnd(280, 340) : rnd(200, 290)
         d.actDur = 12
         return true
     }

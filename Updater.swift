@@ -3,7 +3,7 @@
 // (saat başı "son denetimden 24 saat geçti mi" diye sorar; Mac uykudan uyansa da gün atlanmaz), ya da menüden.
 // Yeni sürüm varsa zip'i indirir, Ed25519 imzasını `DOREUpdateKey` ile doğrular (imzayı yalnızca geliştiricinin
 // bilgisayarındaki gizli anahtar atabilir), uygulamayı yerinde değiştirir ve yeniden başlatır.
-// Sahne açıkken (kilit ekranı, önizleme) kurulum yapılmaz; sahne kapanınca kurulur.
+// Kilit ekranındayken kurulum yapılmaz; kilit açılınca kurulur. Önizleme açıkken kurulabilir (yeniden açılınca sürer).
 // Yayımlamak için: ./release.sh <sürüm> "notlar" (README → "Güncelleme gönderme").
 
 import AppKit
@@ -31,7 +31,7 @@ final class Updater {
     /// menüde gösterilen durum satırı
     private(set) var status = ""
     var onStatus: (() -> Void)?
-    /// sahne kapalıyken true (kurulum o zaman yapılır)
+    /// kilit ekranı sahnesi yokken true (kurulum o zaman yapılır)
     var canInstall: () -> Bool = { true }
 
     private var busy = false
@@ -69,7 +69,7 @@ final class Updater {
             return
         }
         if ready != nil {
-            if manual, !canInstall() { setStatus("Yeni sürüm hazır: önizleme kapanınca kurulacak") }
+            if manual, !canInstall() { setStatus("Yeni sürüm hazır: kilit açılınca kurulacak") }
             installIfReady()
             return
         }
@@ -141,7 +141,7 @@ final class Updater {
             return
         }
         ready = (app, info)
-        setStatus(canInstall() ? "Sürüm \(info.version) kuruluyor…" : "Sürüm \(info.version) hazır: sahne kapanınca kurulacak")
+        setStatus(canInstall() ? "Sürüm \(info.version) kuruluyor…" : "Sürüm \(info.version) hazır: kilit açılınca kurulacak")
         installIfReady()
     }
 

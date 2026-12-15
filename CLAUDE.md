@@ -27,7 +27,8 @@ KAR_PREVIEW=1 KAR_DEBUG=1 build/DoRe.app/Contents/MacOS/DoRe        # açılış
 
 Bir davranışı ya da çizimi değiştirdikten sonra `--demo` / `--dogsheet` çıktısındaki PNG'leri açıp bak. Demo
 senaryosu `Demo.swift` içindedir (uyuma → kapıdan bakma → dışarı çıkma → top atma/getirme → okşama → mama → halat/frizbi/kemik → kulübeye dönüş;
-sonra sahte pencerelerle önizleme: pencerelere zıplama, sürüklenen pencerede gitme, inip mama yeme);
+sonra sahte pencerelerle önizleme: pencerelere zıplama, sürüklenen pencerede gitme, inip mama yeme, yazarken ve
+imleç gelince yoldan çekilme `27a–27e`);
 yeni bir davranış eklersen oraya da bir adım ve anlık görüntü ekle.
 
 Diğer ortam değişkenleri (`Common.swift` → `Settings`): `KAR_FPS=30|60` kare hızını sabitler, `KAR_SCALE`,
@@ -56,9 +57,19 @@ Ekran değiştirme `.descend` + `toFloor` ile olur: `adjacentFloors` ise kenarda
 ile çıkar, `travelFloor`'daki kulübeden `peek` ile yeniden doğar.
 
 **Önizlemede gizlenme (`Hiding.swift`).** Tam ekran: sahne pencerelerinde `.fullScreenAuxiliary` yok
-(`sceneBehavior`) ve `updateFullscreen` ekranı tümüyle kaplayan pencereyi bulursa o ekranın bindirmeleri
-`alphaValue = 0` olur. Kara liste (`hiddenApps`, UserDefaults): öndeki uygulama listedeyse `blacklisted` → her şey
+(`sceneBehavior`; macOS `.canJoinAllSpaces` pencereleri yine de tam ekran alanında gösterebiliyor). `updateFullscreen`
+10 Hz'de o ekranın alanı tam ekransa (`SkyLight.fullscreenDisplays`, `SLSCopyManagedDisplaySpaces` → alan türü 4;
+çentikli ekranlarda tam ekran pencere çentiğin altından başladığı için çerçeve karşılaştırması yetmez) ya da bir
+pencere ekranı tümüyle kaplıyorsa o ekranın bindirmelerini `alphaValue = 0` yapar. Kara liste (`hiddenApps`, UserDefaults): öndeki uygulama listedeyse `blacklisted` → her şey
 gizli, `setPaused("blacklist")`. Gizli ekranda tıklama panelleri ekran dışına alınır. Kilit ekranında devre dışı.
+
+**Önizlemede yoldan çekilme (`Shy.swift`).** Dışarıdaki köpek pencerelerin önünde çizildiği için yazı alanını
+örtebilir. `updateShy` her adımda bakar: `keyIdle` (son tuşa basıştan beri geçen süre; `AppDelegate` 10 Hz'de
+`CGEventSource.secondsSinceLastEventType` ile okur, izin gerekmez) küçükse ve köpek öndeki pencereyi (`focusID`)
+örtüyorsa (`dogCovers`), ya da imleç köpeğin üstündeyse ve köpek bir pencereyi örtüyorsa `shoo` çağrılır: pencere
+örtmeyen en yakın boş zemine `.flee` ile koşar, yoksa hızlıca kulübesine (`.home`, `Dog.scared`) girer.
+`shyUntil` dolana dek `nextAct` yalnızca oturur/yatar, kulübedeki köpek çıkmaz. Örtüyorken `petDog` okşamaz;
+getirme/taşıma sırasında imleçten kaçmaz. Kilit ekranında devre dışı.
 
 **Tek kopya (`SingleInstance.swift`).** `main.swift` uygulamayı başlatmadan önce `SingleInstance.ensure()` çağırır:
 başka DoRe açıksa ve eski değilse (sürümü küçük ya da çalıştıktan sonra diskteki dosyası değişmiş) ona dağıtılmış
@@ -70,6 +81,8 @@ bildirimleriyle `startScene(lock:)` / `stopScene()` çağrılır. Sahne yokken p
 bu temel bir tasarım kuralıdır (README'deki "CPU %0"). Sahne açıkken ekrana bağlı bir `CADisplayLink` `tick`'i
 sürer: zaman ilerler → `snow.step` → her ekranın `OverlayView.update` → küçük panellerin yeri güncellenir → kare
 hızı uyarlanır (`wantedFPS`: hareket varken 60, sakinken 30, uyurken 20).
+Önizleme bir ayardır (UserDefaults `preview`): açılışta açıksa başlar; kilitlenince yerini kilit sahnesine
+bırakır, `unlocked` önce hazır güncellemeyi kurmayı dener, sonra önizlemeyi yeniden kurar.
 
 **Kilit ekranında görünme.** Pencereler `CGShieldingWindowLevel() + 1` seviyesinde, `canBecomeVisibleWithoutLogin`
 ile açılır ve `SkyLight.moveToLockSpace` ile özel SkyLight API'si (`dlopen` + `dlsym`) üzerinden en üst seviyede
@@ -118,7 +131,8 @@ Görseller kodla çizilir (`AgilityArt`). Önizlemede parkurdaki köpek eşyalar
 **Güncelleme (`Updater.swift`).** `build.sh`, `Yayin/guncelleme-adresi.txt` ve `Yayin/acik-anahtar.txt`'yi
 Info.plist'e `DOREUpdateURL`/`DOREUpdateKey` olarak gömer (test için `DORE_UPDATE_URL=file:///…/update.json`).
 Açılıştan 20 sn sonra (`DORE_UPDATE_DELAY`) ve günde bir (`lastUpdateCheck`) denetlenir; zip Ed25519 ile doğrulanır,
-sahne kapalıyken `replaceItemAt` ile yerine konur ve yeniden açılır. Ayrımı `CFBundleVersion` (tamsayı) yapar:
+kilit sahnesi yokken (`canInstall`; önizleme açıkken de olur, yeniden açılınca kayıtlı önizleme sürer) `replaceItemAt` ile
+yerine konur ve yeniden açılır. Ayrımı `CFBundleVersion` (tamsayı) yapar:
 her yayında artmalı (`release.sh` artırır). `Yayin/gizli/` asla paylaşılmaz.
 
 ## Koordinatlar

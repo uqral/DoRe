@@ -58,6 +58,8 @@ final class Snow {
 
     // Odak: odaktaki pencerenin üstünde kar yağışı yumuşakça kaybolur
     var focusID: CGWindowID = 0
+    var keyIdle: Double = .infinity      // son tuşa basıştan bu yana geçen süre (önizlemede; Shy.swift)
+    var shyUntil: Double = 0             // o zamana dek köpek yerinden pek kıpırdamaz (yoldan çekildi / yazı yazılıyor)
     var fades: [FocusFade] = []
     private var everFocused = false
     static let fadeDuration: CGFloat = 0.38
@@ -571,6 +573,7 @@ final class Snow {
         keepToys(dt)
         stepBowl(dt)
         stepCourses(dt)
+        updateShy()
         updateDog(dt)
         stepHearts(dt)
     }

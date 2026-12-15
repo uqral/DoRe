@@ -181,6 +181,32 @@ func runDemo(_ dir: String, renderer: RendererKind) {
     snow.fillBowl(snow.bowls[0])
     runUntil(12) { snow.dog?.act == .eat }
     run(1); snapshot("27_inip_mama_yiyor")
+    // yoldan çekilme (Shy.swift): alttaki sohbet penceresinin yazı alanını örterken yazı yazılınca / imleç gelince kaçar
+    snow.wins.insert(Win(id: 14, frame: CGRect(x: 200, y: 520, width: 800, height: 300), target: true), at: 0)
+    snow.focusID = 14
+    func sitOnChat() {
+        guard let d = snow.dog else { return }
+        d.surface = .floor(0); d.relX = 600; d.x = 600; d.y = 820; d.home = 0
+        d.inKennel = false; d.alpha = 1; d.bowl = nil; d.pending = nil
+        snow.setAct(d, .sit); d.actDur = 30
+        run(0.3)
+    }
+    runUntil(15) { snow.dog?.act != .eat }
+    sitOnChat(); snapshot("27a_yazi_alanini_ortuyor")
+    snow.keyIdle = 0
+    run(0.35); snapshot("27b_yazarken_kaciyor")
+    snow.keyIdle = .infinity
+    runUntil(6) { snow.dog.map { !$0.scared } ?? true }
+    run(0.4); snapshot("27c_bos_yere_cekildi")
+    snow.shyUntil = 0
+    sitOnChat()
+    if let d = snow.dog { snow.mouse = CGPoint(x: d.x + 10, y: d.y - 40) }
+    run(0.35); snapshot("27d_imlecten_kaciyor")
+    runUntil(6) { snow.dog.map { !$0.scared } ?? true }
+    run(0.4); snapshot("27e_imlecten_uzakta")
+    snow.mouse = .zero
+    snow.wins.removeFirst()
+    snow.focusID = 0
 
     // MARK: Birden çok ekran (kilit ekranı): her ekranda kulübe, kap, oyuncaklar; köpek ekranlar arasında gezer
     func screensScene(_ rects: [CGRect]) {
